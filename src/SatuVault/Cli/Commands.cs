@@ -1,3 +1,4 @@
+using Dapper;
 using SatuVault.Audit;
 using SatuVault.Crypto;
 using SatuVault.Data;
@@ -12,10 +13,11 @@ namespace SatuVault.Cli;
 ///   backup-key     write another passphrase backup of the master key
 ///   restore-key    rebuild master.key on this machine from a backup
 ///   verify-audit   check the audit chain
+///   reset-setup-token  replace a lost setup token (only before the first admin is set)
 /// </summary>
 public static class Commands
 {
-    public static readonly string[] Names = ["init", "migrate", "backup-key", "restore-key", "verify-audit"];
+    public static readonly string[] Names = ["init", "migrate", "backup-key", "restore-key", "verify-audit", "reset-setup-token"];
 
     public static bool IsCommand(string[] args) => args.Length > 0 && Names.Contains(args[0]);
 
@@ -33,9 +35,10 @@ public static class Commands
                 case "backup-key": return Backup(opts, Arg("--out") ?? throw new ArgumentException("--out <file> is required"));
                 case "restore-key": return Restore(opts, Arg("--in") ?? throw new ArgumentException("--in <file> is required"), Arg("--protection"), env);
                 case "verify-audit": return await VerifyAudit(config, opts);
+                case "reset-setup-token": return await ResetSetupToken(config, opts);
             }
         }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException)
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or MySqlConnector.MySqlException)
         {
             Console.Error.WriteLine($"error: {e.Message}");
             return 1;
@@ -144,5 +147,27 @@ public static class Commands
         var r = await log.VerifyAsync();
         Console.WriteLine(r.Intact ? $"Audit chain intact ({r.Checked} events)" : $"AUDIT CHAIN BROKEN at #{r.FirstBadSeq}: {r.Problem}");
         return r.Intact ? 0 : 3;
+    }
+
+    private static async Task<int> ResetSetupToken(IConfiguration config, SatuOptions opts)
+    {
+        var db = new Db(config.GetConnectionString("App") ?? throw new InvalidOperationException("ConnectionStrings:App is not set"));
+        await using (var c = await db.OpenAsync())
+        {
+            if (await c.ExecuteScalarAsync<bool>("SELECT EXISTS (SELECT 1 FROM settings WHERE name = 'setup_done')"))
+                throw new InvalidOperationException("Setup is already done; an existing admin can make others admin on the Users page.");
+        }
+        if (!Directory.Exists(opts.KeyDirectory))
+            throw new InvalidOperationException($"{opts.KeyDirectory} does not exist. Run `SatuVault init` first.");
+        var token = SetupToken.Generate();
+        SetupToken.WriteHash(opts.SetupTokenPath, token);
+        Console.WriteLine($"""
+            Wrote {opts.SetupTokenPath}
+
+            New one-time setup token (the old one no longer works):
+
+                {token}
+            """);
+        return 0;
     }
 }

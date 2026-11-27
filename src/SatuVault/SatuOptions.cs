@@ -33,4 +33,8 @@ public sealed class EntraOptions
     public string TenantId { get; set; } = "";
     public string ClientId { get; set; } = "";
     public string ClientSecret { get; set; } = "";
+
+    /// <summary>Use TLS 1.2 only for the server's calls to Microsoft sign-in (metadata, keys, token).
+    /// For networks whose firewall resets .NET's TLS 1.3 handshake (IDX20803 with error 10054).</summary>
+    public bool ForceTls12 { get; set; }
 }

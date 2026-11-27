@@ -96,6 +96,11 @@ if (!devLogin)
         o.Scope.Clear();
         foreach (var s in new[] { "openid", "profile", "email" }) o.Scope.Add(s);
         o.TokenValidationParameters.ValidIssuer = $"https://login.microsoftonline.com/{entra.TenantId}/v2.0";
+        if (entra.ForceTls12)
+            o.BackchannelHttpHandler = new SocketsHttpHandler
+            {
+                SslOptions = { EnabledSslProtocols = System.Security.Authentication.SslProtocols.Tls12 },
+            };
         o.Events.OnTokenValidated = async ctx =>
         {
             var p = ctx.Principal!;
