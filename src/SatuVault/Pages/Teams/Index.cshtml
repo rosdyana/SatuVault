@@ -14,7 +14,7 @@
 {
     <div class="empty">
         @Html.Icon("users-three", "xl")
-        <h3>@(me.IsAdmin ? "No teams yet" : "You're not in a team yet")</h3>
+        <h2>@(me.IsAdmin ? "No teams yet" : "You're not in a team yet")</h2>
         <p>@(me.IsAdmin ? "Create the first team below and choose its manager." : "Ask a team manager to add you.")</p>
     </div>
 }

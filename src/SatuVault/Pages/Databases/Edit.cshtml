@@ -5,16 +5,17 @@
 }
 <div class="page-head">
     <div>
-        <a class="crumb" href="@(Model.IsNew ? Url.Content("~/Databases") : Url.Content($"~/Databases/Details?id={Model.Id}"))">@Html.Icon("hard-drives")@(Model.IsNew ? "Databases" : Model.Input.Name)</a>
+        <a class="crumb" href="@(Model.IsNew ? Url.Content("~/Databases") : Url.Content($"~/Databases/Details?id={Model.Id}"))">@Html.Icon("database")@(Model.IsNew ? "Databases" : Model.Input.Name)</a>
         <h1>@(Model.IsNew ? "New database" : "Edit database")</h1>
     </div>
 </div>
 <form method="post" class="stack panel" autocomplete="off">
     <div asp-validation-summary="ModelOnly"></div>
+    <p class="hint form-hint"><span class="req" aria-hidden="true">*</span> Required</p>
     <input type="hidden" asp-for="Input.Version">
     @if (Model.IsNew)
     {
-        <label>Team
+        <label><span>Team <span class="req" aria-hidden="true">*</span></span>
             <select asp-for="Input.TeamId" required>
                 <option value="">Choose…</option>
                 @foreach (var t in Model.EditableTeams) { <option value="@t.Id">@t.Name</option> }
@@ -22,7 +23,7 @@
         </label>
     }
     <div class="grid2">
-        <label>Name <input asp-for="Input.Name" required maxlength="200" placeholder="orders-prod"></label>
+        <label><span>Name <span class="req" aria-hidden="true">*</span></span><input asp-for="Input.Name" required maxlength="200" placeholder="orders-prod"></label>
         <label>Engine
             <select asp-for="Input.Engine">
                 @foreach (var e in Enum.GetValues<DbEngine>()) { <option value="@e">@DbEngines.Label(e)</option> }

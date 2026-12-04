@@ -12,13 +12,14 @@
 </div>
 <form method="post" class="stack panel" autocomplete="off">
     <div asp-validation-summary="ModelOnly"></div>
+    <p class="hint form-hint"><span class="req" aria-hidden="true">*</span> Required</p>
     <input type="hidden" asp-for="Input.Version">
     <input type="hidden" asp-for="Input.SecretLoaded">
 
     @if (Model.IsNew)
     {
         <div class="grid2">
-            <label>Team
+            <label><span>Team <span class="req" aria-hidden="true">*</span></span>
                 <select asp-for="Input.TeamId" required>
                     <option value="">Choose…</option>
                     @foreach (var t in Model.EditableTeams) { <option value="@t.Id">@t.Name</option> }
@@ -37,19 +38,19 @@
         <input type="hidden" asp-for="Input.Kind">
     }
 
-    <label>Title <input asp-for="Input.Title" required maxlength="200" placeholder="e.g. YouTube B (shared)"></label>
+    <label><span>Title <span class="req" aria-hidden="true">*</span></span><input asp-for="Input.Title" required maxlength="200" placeholder="e.g. YouTube B (shared)"></label>
     <div class="grid2">
-        <label>Username <span class="muted">(credentials)</span><input asp-for="Input.Username" maxlength="500"></label>
+        <label><span>Username <span class="muted">(credentials)</span></span><input asp-for="Input.Username" maxlength="500"></label>
         <label>URL <input asp-for="Input.Url" maxlength="2000" placeholder="https://…"></label>
     </div>
     <div class="grid2">
-        <label>Server <span class="muted">(optional link)</span>
+        <label><span>Server <span class="muted">(optional link)</span></span>
             <select asp-for="Input.ServerId">
                 <option value="">None</option>
                 @foreach (var s in Model.TeamServers) { <option value="@s.Id">@s.Info.Hostname @(s.Info.IpAddress is null ? "" : $"({s.Info.IpAddress})")</option> }
             </select>
         </label>
-        <label>Database <span class="muted">(optional link)</span>
+        <label><span>Database <span class="muted">(optional link)</span></span>
             <select asp-for="Input.DatabaseId">
                 <option value="">None</option>
                 @foreach (var d in Model.TeamDatabases) { <option value="@d.Id">@d.Info.Name (@DbEngines.Label(d.Info.Engine))</option> }

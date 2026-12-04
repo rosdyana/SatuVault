@@ -32,7 +32,7 @@
             <nav aria-label="Main">
                 <a class="@Active("/Items")" aria-current="@Current("/Items")" href="~/Items">@Html.Icon("key")Credentials</a>
                 <a class="@Active("/Servers")" aria-current="@Current("/Servers")" href="~/Servers">@Html.Icon("hard-drives")Servers</a>
-                <a class="@Active("/Databases")" aria-current="@Current("/Databases")" href="~/Databases">@Html.Icon("hard-drives")Databases</a>
+                <a class="@Active("/Databases")" aria-current="@Current("/Databases")" href="~/Databases">@Html.Icon("database")Databases</a>
                 <a class="@Active("/Teams")" aria-current="@Current("/Teams")" href="~/Teams">@Html.Icon("users-three")Teams</a>
                 @if (me.IsAdmin)
                 {
@@ -62,6 +62,8 @@
     }
     @RenderBody()
 </main>
+
+<div id="live-status" class="sr-only" role="status" aria-live="polite"></div>
 
 <dialog id="code-dialog" aria-labelledby="code-title">
     <form method="dialog" id="code-form">
