@@ -44,9 +44,19 @@ services.AddSingleton<Users>();
 services.AddSingleton<Teams>();
 services.AddSingleton<Items>();
 services.AddSingleton<Servers>();
+services.AddSingleton<Databases>();
 services.AddSingleton<AuditLog>();
 services.AddSingleton<SetupToken>();
+services.AddSingleton<SessionTickets>();
+services.AddSingleton(sp => new GatewayTokens(
+    sp.GetRequiredService<IOptions<SatuOptions>>().Value.GatewayProvisionerKeyPath,
+    sp.GetRequiredService<TimeProvider>()));
+services.AddHttpClient<IRdpGateway, RdpGateway>().ConfigureHttpClient(c => c.Timeout = TimeSpan.FromSeconds(10))
+    // VaultService (a singleton) holds this client, so recycle connections to pick up DNS changes.
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5), UseProxy = false }); // gateway is on loopback; never via HTTPS_PROXY
 services.AddSingleton<VaultService>();
+services.AddSingleton<SshBridge>();
+services.AddSingleton<RdpRelay>();
 
 // Cookie encryption keys survive app pool recycles; DPAPI-protected on Windows.
 var keyDir = Path.GetFullPath(builder.Configuration[$"{SatuOptions.Section}:KeyDirectory"] ?? "keys", builder.Environment.ContentRootPath);
@@ -170,6 +180,7 @@ app.UseAuthentication();
 app.UseMiddleware<AppUserMiddleware>();
 app.UseAuthorization();
 app.UseAntiforgery();
+app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
 
 app.MapRazorPages();
 
@@ -194,6 +205,80 @@ app.MapPost("/api/items/{id}/reveal", async (string id, RevealRequest body, Http
     }
 }).DisableAntiforgery(); // validated explicitly above (header token)
 
+// Opens a browser session: checks the code, then returns a one-minute ticket for /ws/ssh (SSH), or a
+// one-minute ticket for /ws/rdp plus a gateway grant for the RDP client (RDP). No stored secret is in the
+// response; the RDP proxy login is fake.
+// mode "manual": the user typed the login. No vault credential or code is used. SSH sends the typed password
+// to the server-side ticket; RDP never sends a password (the browser logs in) and gets a passthrough grant.
+app.MapPost("/api/servers/{id}/sessions", async (string id, SessionRequest body, HttpContext ctx, VaultService vault, IOptions<SatuOptions> options, IAntiforgery af, CancellationToken ct) =>
+{
+    await af.ValidateRequestAsync(ctx);
+    try
+    {
+        var protocol = body.Protocol?.ToLowerInvariant() switch
+        {
+            "ssh" => SessionProtocol.Ssh,
+            "rdp" => SessionProtocol.Rdp,
+            _ => throw new InvalidInputException("Unknown protocol"),
+        };
+        var manual = body.Mode?.ToLowerInvariant() switch
+        {
+            null or "" or "saved" => false,
+            "manual" => true,
+            _ => throw new InvalidInputException("Unknown mode"),
+        };
+        if (manual)
+        {
+            if (!options.Value.Sessions.AllowManualCredentials) throw new InvalidInputException("Entering credentials manually is disabled");
+            var username = (body.Username ?? "").Trim();
+            if (username.Length == 0) throw new InvalidInputException("Username is required");
+            if (username.Length > 256) throw new InvalidInputException("Username is too long");
+            if (protocol == SessionProtocol.Rdp)
+            {
+                if (!string.IsNullOrEmpty(body.Password)) throw new InvalidInputException("The RDP password is entered in the browser and is not sent to SatuVault");
+            }
+            else
+            {
+                if (string.IsNullOrEmpty(body.Password)) throw new InvalidInputException("Password is required");
+                if (body.Password.Length > 1024) throw new InvalidInputException("Password is too long");
+            }
+            var manualResult = await vault.StartManualSessionAsync(ctx.RequireAppUser(), ctx.RequestInfo(), id, protocol, username, body.Password, ct);
+            return SessionResponse(manualResult, manual: true);
+        }
+
+        var r = await vault.StartSessionAsync(ctx.RequireAppUser(), ctx.RequestInfo(), id, body.ItemId ?? "", protocol, body.Code ?? "", ct);
+        return SessionResponse(r, manual: false);
+    }
+    catch (AppException e)
+    {
+        return Results.Json(new { error = e.Message }, statusCode: e.Status);
+    }
+
+    // The manual RDP grant has no proxy login, so its response omits the proxy fields.
+    static IResult SessionResponse(SessionStartResult r, bool manual) => r.Status switch
+    {
+        RevealStatus.Ok when r.Rdp is { } g && manual => Results.Ok(new
+        {
+            rdp = new { ticket = r.Ticket, token = g.Token, destination = g.Destination },
+        }),
+        RevealStatus.Ok when r.Rdp is { } g => Results.Ok(new
+        {
+            rdp = new { ticket = r.Ticket, token = g.Token, destination = g.Destination, proxyUser = g.ProxyUser, proxyPassword = g.ProxyPassword },
+        }),
+        RevealStatus.Ok => Results.Ok(new { ticket = r.Ticket }),
+        RevealStatus.Locked => Results.Json(new { error = $"Too many wrong codes. Locked until {r.LockedUntil:HH:mm} UTC." }, statusCode: 423),
+        RevealStatus.NotEnrolled => Results.Json(new { error = "Set up your authenticator first." }, statusCode: 403),
+        _ => Results.Json(new { error = $"Wrong or already used code. {r.FailuresLeft} attempt(s) left." }, statusCode: 400),
+    };
+}).DisableAntiforgery(); // validated explicitly above (header token)
+
+// Browser terminal. Authenticated by the fallback policy; the ticket binds the socket to one session.
+app.Map("/ws/ssh", (HttpContext ctx, SshBridge bridge) => bridge.RunAsync(ctx));
+
+// Browser RDP. Relays to the gateway's loopback listener; the ticket binds the socket to one session.
+app.Map("/ws/rdp", (HttpContext ctx, RdpRelay relay) => relay.RunAsync(ctx));
+
+// The browser reports when a session ended (best-effort audit; the gateway's logs are authoritative).
 app.MapPost("/Account/SignOut", async (HttpContext ctx, AuditLog audit) =>
 {
     if (ctx.AppUser() is { } u) await audit.WriteAsync(u.Id, ctx.RequestInfo(), "auth.signout", "user", u.Id);
@@ -208,6 +293,9 @@ app.Run();
 return 0;
 
 public sealed record RevealRequest(string? Code, string? Action, string? Field, int? Version);
+
+/// <summary>Mode is "saved" (default: ItemId + Code) or "manual" (Username + Password; no ItemId or Code).</summary>
+public sealed record SessionRequest(string? ItemId, string? Protocol, string? Code, string? Mode, string? Username, string? Password);
 
 namespace SatuVault.Security
 {

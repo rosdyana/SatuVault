@@ -33,6 +33,7 @@ No more spreadsheets and notepad files.
 | 🧱 **Encrypted before MySQL sees it** | Everything readable is AES-256-GCM encrypted in the app. The master key is DPAPI-protected on the server, so a database dump alone is useless. |
 | 📜 **An audit log you can prove** | Append-only and HMAC-chained with a key the database never holds. Filter, verify the chain, export to CSV. |
 | 🖥️ **Servers, not just passwords** | Hostname, IP, OS, specs, asset ID and environment, with linked credentials and a password-free `.rdp` download. |
+| 🗄️ **Database inventory** | Database instances (engine, host, port, instance, environment) linked to their server, with credentials linked to the database. No connection strings or passwords stored on the instance record. |
 | 👥 **Teams with real boundaries** | Managers and members per team. Items keep a version history, and deleted items can be restored. |
 | 🪪 **Microsoft Entra ID sign-in** | Company accounts in, an authenticator app (TOTP) enrolled on first sign-in. The first installer becomes admin with a one-time setup token. |
 
@@ -95,7 +96,7 @@ the first-installer flow. The seed tool in `demo/SatuVault.Demo` is not part of 
 ## Layout
 
 ```
-src/SatuVault/        the app (Razor Pages) and its CLI: init, migrate, backup-key, restore-key, verify-audit
+src/SatuVault/        the app (Razor Pages) and its CLI: init, migrate, backup-key, restore-key, verify-audit, gateway-keygen
   Crypto/             key ring (DPAPI), field cipher, blind index, TOTP
   Data/               MySQL repositories + Migrations/*.sql
   Audit/              hash-chained audit log

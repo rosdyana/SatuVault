@@ -1,5 +1,6 @@
 @page
 @model SatuVault.Pages.Servers.DetailsModel
+@inject SatuVault.Services.IRdpGateway RdpGateway
 @{
     var s = Model.Server;
     var info = s.Info;
@@ -22,6 +23,11 @@
         @if (s.DeletedAt is null)
         {
             <a class="button" href="?id=@s.Id&handler=Rdp">@Html.Icon("download-simple")Download .rdp</a>
+            <a class="button secondary" href="~/Servers/Session?id=@s.Id&protocol=ssh" target="_blank" rel="noopener">@Html.Icon("desktop")Open SSH</a>
+            @if (RdpGateway.Enabled)
+            {
+                <a class="button secondary" href="~/Servers/Session?id=@s.Id&protocol=rdp" target="_blank" rel="noopener">@Html.Icon("desktop")Open RDP</a>
+            }
             <a class="button secondary" href="~/Servers/Edit?id=@s.Id">@Html.Icon("pencil-simple")Edit</a>
             <form method="post" asp-page-handler="Delete" asp-route-id="@s.Id" data-confirm="Delete server “@info.Hostname”?" data-confirm-detail="A team manager can restore it later. Linked credentials stay.">
                 <button class="danger">@Html.Icon("trash")Delete</button>
@@ -57,7 +63,7 @@
     <h2>Credentials for this server</h2>
     @if (s.DeletedAt is null) { <a class="button small secondary" href="~/Items/Edit?team=@s.TeamId">@Html.Icon("plus")Add credential</a> }
 </div>
-@if (Model.Credentials.Count == 0)
+@if (Model.Credentials.Total == 0)
 {
     <div class="empty">
         <p>None linked yet. When you add a credential, pick this server in the Server field.</p>
@@ -69,7 +75,7 @@ else
     <table>
         <thead><tr><th>Title</th><th>Username</th><th class="actions-cell">Password</th></tr></thead>
         <tbody>
-        @foreach (var c in Model.Credentials)
+        @foreach (var c in Model.Credentials.Items)
         {
             <tr>
                 <td><a class="title-link" href="~/Items/Details?id=@c.Id">@c.Meta.Title</a></td>
@@ -77,6 +83,36 @@ else
                 <td class="actions-cell">
                     <button class="small secondary" data-secret data-action="copy" data-item="@c.Id" data-field="@(c.Kind == ItemKind.Credential ? "password" : "secret")">@Html.Icon("copy")Copy</button>
                 </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+    </div>
+    @await Html.PartialAsync("_Pager", Paging.Pager(Model.Credentials, "p"))
+}
+<div class="section-head">
+    <h2>Databases on this server</h2>
+    @if (s.DeletedAt is null) { <a class="button small secondary" href="~/Databases/Edit?team=@s.TeamId&server=@s.Id">@Html.Icon("plus")Add database</a> }
+</div>
+@if (Model.LinkedDatabases.Count == 0)
+{
+    <div class="empty">
+        <p>No databases linked to this server yet.</p>
+    </div>
+}
+else
+{
+    <div class="table-wrap">
+    <table>
+        <thead><tr><th>Name</th><th>Engine</th><th class="hide-sm">Host:port</th><th class="hide-sm">Environment</th></tr></thead>
+        <tbody>
+        @foreach (var db in Model.LinkedDatabases)
+        {
+            <tr>
+                <td><a class="title-link" href="~/Databases/Details?id=@db.Id">@db.Info.Name</a></td>
+                <td>@DbEngines.Label(db.Info.Engine)</td>
+                <td class="hide-sm nowrap">@if (DbEngines.Endpoint(db.Info) is { } endpoint) { <code>@endpoint</code> }</td>
+                <td class="hide-sm">@db.Info.Environment</td>
             </tr>
         }
         </tbody>

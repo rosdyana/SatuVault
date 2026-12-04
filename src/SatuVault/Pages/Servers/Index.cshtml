@@ -37,7 +37,7 @@
     }
 </form>
 
-@if (Model.Results.Count == 0)
+@if (Model.Results.Total == 0)
 {
     <div class="empty">
         @Html.Icon(filtered ? "magnifying-glass" : "hard-drives", "xl")
@@ -65,7 +65,7 @@ else
     <table>
         <thead><tr><th>Hostname</th><th>IP address</th><th class="hide-sm">OS</th><th class="hide-sm">Specs</th><th class="hide-sm">Asset ID</th><th class="hide-sm">Environment</th><th class="hide-sm">Team</th></tr></thead>
         <tbody>
-        @foreach (var s in Model.Results)
+        @foreach (var s in Model.Results.Items)
         {
             <tr>
                 <td><a class="title-link" href="~/Servers/Details?id=@s.Id">@s.Info.Hostname</a></td>
@@ -80,5 +80,6 @@ else
         </tbody>
     </table>
     </div>
-    <p class="hint">@Model.Results.Count @(Model.Results.Count == 1 ? "server" : "servers")</p>
+    @await Html.PartialAsync("_Pager", Paging.Pager(Model.Results, "p"))
+    <p class="hint">@Model.Results.Total @(Model.Results.Total == 1 ? "server" : "servers")</p>
 }

@@ -15,7 +15,10 @@ public sealed record ServerInfo(
     string? AssetId = null,
     string? Environment = null,
     string? Location = null,
-    string? Notes = null);
+    string? Notes = null,
+    int? SshPort = null,
+    int? RdpPort = null,
+    string? SshHostKey = null);
 
 public sealed record Server(
     string Id,

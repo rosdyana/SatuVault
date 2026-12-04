@@ -1,0 +1,91 @@
+@page
+@model SatuVault.Pages.Databases.DetailsModel
+@{
+    var d = Model.Database;
+    var info = d.Info;
+    ViewData["Title"] = info.Name;
+    var me = HttpContext.RequireAppUser();
+    var endpoint = DbEngines.Endpoint(info);
+    var rows = new (string Label, string? Value, bool Copy)[]
+    {
+        ("Engine", DbEngines.Label(info.Engine), false), ("Host", endpoint, true), ("Instance", info.Instance, true),
+        ("Version", info.Version, false), ("Database names", info.DatabaseNames, false),
+        ("Environment", info.Environment, false), ("Location", info.Location, false),
+    };
+}
+<div class="page-head">
+    <div>
+        <a class="crumb" href="~/Databases">@Html.Icon("hard-drives")Databases</a>
+        <h1>@info.Name @if (d.DeletedAt is not null) { <span class="badge warn">deleted</span> }</h1>
+        <p class="sub">@string.Join(" · ", new[] { Model.Team?.Name, DbEngines.Label(info.Engine), info.Environment }.Where(x => x is not null))</p>
+    </div>
+    <div class="row">
+        @if (d.DeletedAt is null)
+        {
+            <a class="button secondary" href="~/Databases/Edit?id=@d.Id">@Html.Icon("pencil-simple")Edit</a>
+            <form method="post" asp-page-handler="Delete" asp-route-id="@d.Id" data-confirm="Delete database “@info.Name”?" data-confirm-detail="A team manager can restore it later. Linked credentials stay.">
+                <button class="danger">@Html.Icon("trash")Delete</button>
+            </form>
+        }
+        else if (me.CanManage(d.TeamId))
+        {
+            <form method="post" asp-page-handler="Restore" asp-route-id="@d.Id"><button>@Html.Icon("arrow-counter-clockwise")Restore</button></form>
+        }
+    </div>
+</div>
+
+<div class="panel">
+    <dl class="fields">
+        @foreach (var (label, value, copy) in rows.Where(r => r.Value is not null))
+        {
+            <dt>@label</dt>
+            <dd>@if (copy) { <code>@value</code> <button class="small secondary" data-copy-text="@value">@Html.Icon("copy")Copy</button> } else { @value }</dd>
+        }
+        @if (Model.Server is { } s)
+        {
+            <dt>Server</dt>
+            <dd>@Html.Icon("hard-drives")<a href="~/Servers/Details?id=@s.Id">@s.Info.Hostname</a> @if (s.Info.IpAddress is { } ip) { <code>@ip</code> }</dd>
+        }
+        @if (info.Notes is { } notes)
+        {
+            <dt>Notes</dt>
+            <dd class="pre-wrap">@notes</dd>
+        }
+        <dt>Team</dt>
+        <dd>@Model.Team?.Name</dd>
+        <dt>Last change</dt>
+        <dd>@Html.When(d.UpdatedAt) by @Fmt.User(Model.UsersById, d.UpdatedBy)</dd>
+    </dl>
+</div>
+
+<div class="section-head">
+    <h2>Credentials for this database</h2>
+    @if (d.DeletedAt is null) { <a class="button small secondary" href="~/Items/Edit?team=@d.TeamId&database=@d.Id">@Html.Icon("plus")Add credential</a> }
+</div>
+@if (Model.Credentials.Total == 0)
+{
+    <div class="empty">
+        <p>None linked yet. When you add a credential, pick this database in the Database field.</p>
+    </div>
+}
+else
+{
+    <div class="table-wrap">
+    <table>
+        <thead><tr><th>Title</th><th>Username</th><th class="actions-cell">Password</th></tr></thead>
+        <tbody>
+        @foreach (var c in Model.Credentials.Items)
+        {
+            <tr>
+                <td><a class="title-link" href="~/Items/Details?id=@c.Id">@c.Meta.Title</a></td>
+                <td>@c.Meta.Username</td>
+                <td class="actions-cell">
+                    <button class="small secondary" data-secret data-action="copy" data-item="@c.Id" data-field="@(c.Kind == ItemKind.Credential ? "password" : "secret")">@Html.Icon("copy")Copy</button>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+    </div>
+    @await Html.PartialAsync("_Pager", Paging.Pager(Model.Credentials, "p"))
+}

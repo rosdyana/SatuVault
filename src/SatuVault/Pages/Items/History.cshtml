@@ -16,26 +16,33 @@
 <table>
     <thead><tr><th>Version</th><th class="hide-sm">Saved</th><th>Title and username</th><th>@(field == "password" ? "Password" : "Secret")</th></tr></thead>
     <tbody>
-        <tr>
-            <td class="nowrap">@i.Version <span class="badge accent">current</span></td>
-            <td class="hide-sm nowrap">@Html.When(i.UpdatedAt)<div class="sub">@Fmt.User(Model.UsersById, i.UpdatedBy)</div></td>
-            <td>@i.Meta.Title<div class="sub">@i.Meta.Username</div></td>
-            <td><span class="secret-value" id="v-cur">••••••••</span>
-                <button class="small" data-secret data-action="reveal" data-item="@i.Id" data-field="@field" data-target="#v-cur">@Html.Icon("eye")Reveal</button></td>
-        </tr>
-        @foreach (var v in Model.Versions)
+        @foreach (var r in Model.Rows.Items)
         {
+            if (r.Current)
+            {
             <tr>
-                <td>@v.Version</td>
-                <td class="hide-sm nowrap">@Html.When(v.ChangedAt)<div class="sub">@Fmt.User(Model.UsersById, v.ChangedBy)</div></td>
-                <td>@v.Meta.Title<div class="sub">@v.Meta.Username</div></td>
-                <td><span class="secret-value" id="v-@v.Version">••••••••</span>
-                    <button class="small" data-secret data-action="reveal" data-item="@i.Id" data-field="@field" data-version="@v.Version" data-target="#v-@v.Version">@Html.Icon("eye")Reveal</button></td>
+                <td class="nowrap">@r.Version <span class="badge accent">current</span></td>
+                <td class="hide-sm nowrap">@Html.When(r.ChangedAt)<div class="sub">@Fmt.User(Model.UsersById, r.ChangedBy)</div></td>
+                <td>@r.Meta.Title<div class="sub">@r.Meta.Username</div></td>
+                <td><span class="secret-value" id="v-cur">••••••••</span>
+                    <button class="small" data-secret data-action="reveal" data-item="@i.Id" data-field="@field" data-target="#v-cur">@Html.Icon("eye")Reveal</button></td>
             </tr>
+            }
+            else
+            {
+            <tr>
+                <td>@r.Version</td>
+                <td class="hide-sm nowrap">@Html.When(r.ChangedAt)<div class="sub">@Fmt.User(Model.UsersById, r.ChangedBy)</div></td>
+                <td>@r.Meta.Title<div class="sub">@r.Meta.Username</div></td>
+                <td><span class="secret-value" id="v-@r.Version">••••••••</span>
+                    <button class="small" data-secret data-action="reveal" data-item="@i.Id" data-field="@field" data-version="@r.Version" data-target="#v-@r.Version">@Html.Icon("eye")Reveal</button></td>
+            </tr>
+            }
         }
     </tbody>
 </table>
 </div>
+@await Html.PartialAsync("_Pager", Paging.Pager(Model.Rows, "p"))
 @if (Model.Versions.Count == 0)
 {
     <p class="hint">No earlier versions: this item hasn't been changed since it was created.</p>

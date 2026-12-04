@@ -49,6 +49,12 @@
                 @foreach (var s in Model.TeamServers) { <option value="@s.Id">@s.Info.Hostname @(s.Info.IpAddress is null ? "" : $"({s.Info.IpAddress})")</option> }
             </select>
         </label>
+        <label>Database <span class="muted">(optional link)</span>
+            <select asp-for="Input.DatabaseId">
+                <option value="">None</option>
+                @foreach (var d in Model.TeamDatabases) { <option value="@d.Id">@d.Info.Name (@DbEngines.Label(d.Info.Engine))</option> }
+            </select>
+        </label>
         <label>Tags <input asp-for="Input.Tags" maxlength="500" placeholder="social, marketing"></label>
     </div>
 

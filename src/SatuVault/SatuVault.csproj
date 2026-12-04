@@ -8,6 +8,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="SatuVault.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <EmbeddedResource Include="Data/Migrations/*.sql" />
     <!-- Local dev settings never ship. -->
     <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
@@ -18,6 +22,7 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.13" />
     <PackageReference Include="MySqlConnector" Version="2.6.2" />
     <PackageReference Include="QRCoder" Version="1.8.1" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.13" />
   </ItemGroup>
 

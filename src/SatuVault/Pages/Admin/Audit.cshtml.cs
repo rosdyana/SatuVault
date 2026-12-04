@@ -16,6 +16,9 @@ public sealed class AuditModel(AuditLog audit, Users users) : AppPageModel
     [BindProperty(SupportsGet = true)] public DateTime? To { get; set; }
     [BindProperty(SupportsGet = true)] public long? Before { get; set; }
 
+    /// <summary>True when there are older events than the ones shown (one extra row is fetched to find out).</summary>
+    public bool HasOlder { get; private set; }
+
     public List<AuditEvent> Events { get; private set; } = [];
     public Dictionary<string, UserRecord> UsersById { get; private set; } = [];
     public string? FilterProblem { get; private set; }
@@ -26,6 +29,7 @@ public sealed class AuditModel(AuditLog audit, Users users) : AppPageModel
         ("item.reveal", "Reveals"),
         ("item.copy", "Copies"),
         ("server.", "Servers"),
+        ("database.", "Databases"),
         ("team.", "Teams and members"),
         ("auth.", "Sign-in / sign-out"),
         ("totp.", "Authenticator (enroll / failed / locked / reset)"),
@@ -56,10 +60,13 @@ public sealed class AuditModel(AuditLog audit, Users users) : AppPageModel
     public async Task<IActionResult> OnGetAsync()
     {
         if (!Me.IsAdmin) return NotFound();
-        var f = await FilterAsync(100);
+        // Keyset paging: Before is the seq of the last event on the previous page.
+        var f = await FilterAsync(Paging.PageSize + 1);
         if (f is not null)
         {
-            Events = await audit.QueryAsync(f);
+            var rows = await audit.QueryAsync(f);
+            HasOlder = rows.Count > Paging.PageSize;
+            Events = rows.Take(Paging.PageSize).ToList();
             UsersById = await users.GetManyAsync(Events.Select(e => e.ActorId).OfType<string>());
         }
         return Page();
@@ -127,6 +134,11 @@ public sealed class AuditModel(AuditLog audit, Users users) : AppPageModel
         ["item.reveal_for_edit"] = "Loaded secrets to edit",
         ["server.create"] = "Added server", ["server.update"] = "Changed server", ["server.delete"] = "Deleted server",
         ["server.restore"] = "Restored server", ["server.rdp_download"] = "Downloaded .rdp",
+        ["server.session_start"] = "Started browser session (SSH/RDP)", ["server.session_end"] = "Ended browser session (SSH/RDP)",
+        ["server.hostkey_pinned"] = "Pinned SSH host key", ["server.hostkey_mismatch"] = "SSH host key changed (refused)",
+        ["server.gateway_error"] = "Browser RDP gateway error",
+        ["database.create"] = "Added database", ["database.update"] = "Changed database", ["database.delete"] = "Deleted database",
+        ["database.restore"] = "Restored database",
         ["team.create"] = "Created team", ["team.rename"] = "Renamed team", ["team.delete"] = "Deleted team",
         ["team.member_set"] = "Added or changed member", ["team.member_remove"] = "Removed member",
         ["admin.grant"] = "Made admin", ["admin.revoke"] = "Removed admin", ["user.disable"] = "Disabled user", ["user.enable"] = "Enabled user",

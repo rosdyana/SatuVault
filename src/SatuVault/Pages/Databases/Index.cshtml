@@ -1,0 +1,84 @@
+@page
+@model SatuVault.Pages.Databases.IndexModel
+@{
+    ViewData["Title"] = Model.Deleted ? "Deleted databases" : "Databases";
+    var me = HttpContext.RequireAppUser();
+    var canAdd = !Model.Deleted && me.VisibleTeamIds.Count > 0;
+    var filtered = !string.IsNullOrWhiteSpace(Model.Q) || Model.Team is not null;
+}
+<div class="page-head">
+    <div>
+        @if (Model.Deleted) { <a class="crumb" href="~/Databases">@Html.Icon("arrow-counter-clockwise")Back to databases</a> }
+        <h1>@ViewData["Title"]</h1>
+        <p class="sub">@(Model.Deleted ? "A team manager can restore these." : "Database instances your teams run. Credentials for them are linked items.")</p>
+    </div>
+    @if (canAdd)
+    {
+        <a class="button" href="~/Databases/Edit@(Model.Team is null ? "" : $"?team={Model.Team}")">@Html.Icon("plus")New database</a>
+    }
+</div>
+
+<form method="get" class="toolbar" role="search">
+    <label class="search grow-2">@Html.Icon("magnifying-glass")<input name="q" value="@Model.Q" placeholder="Search name, engine, host, instance, environment, notes" aria-label="Search"></label>
+    <select name="team" aria-label="Team">
+        <option value="">All my teams</option>
+        @foreach (var t in Model.TeamsById.Values.OrderBy(t => t.Name))
+        {
+            <option value="@t.Id" selected="@(t.Id == Model.Team)">@t.Name</option>
+        }
+    </select>
+    @if (Model.Deleted) { <input type="hidden" name="deleted" value="true"> }
+    <button class="secondary">Filter</button>
+    @if (filtered) { <a class="button ghost" href="~/Databases@(Model.Deleted ? "?deleted=true" : "")">Clear</a> }
+    @if (!Model.Deleted && (me.IsAdmin || me.Roles.Values.Contains(TeamRole.Manager)))
+    {
+        <span class="spacer"></span>
+        <a class="button ghost" href="~/Databases?deleted=true">@Html.Icon("trash")Deleted databases</a>
+    }
+</form>
+
+@if (Model.Results.Total == 0)
+{
+    <div class="empty">
+        @Html.Icon(filtered ? "magnifying-glass" : "hard-drives", "xl")
+        @if (filtered)
+        {
+            <h3>No matches</h3>
+            <p>No database@(string.IsNullOrWhiteSpace(Model.Q) ? "" : $" matches “{Model.Q}”") in the selected teams.</p>
+        }
+        else if (Model.Deleted)
+        {
+            <h3>No deleted databases</h3>
+            <p>Deleted databases show up here so a manager can restore them.</p>
+        }
+        else
+        {
+            <h3>No databases yet</h3>
+            <p>Record each database instance once, with its engine, host and environment, so everyone knows where it lives.</p>
+            @if (canAdd) { <p><a class="button" href="~/Databases/Edit">@Html.Icon("plus")Add the first database</a></p> }
+        }
+    </div>
+}
+else
+{
+    <div class="table-wrap">
+    <table>
+        <thead><tr><th>Name</th><th>Engine</th><th class="hide-sm">Host</th><th class="hide-sm">Environment</th><th class="hide-sm">Server</th><th class="hide-sm">Team</th></tr></thead>
+        <tbody>
+        @foreach (var d in Model.Results.Items)
+        {
+            <tr>
+                <td><a class="title-link" href="~/Databases/Details?id=@d.Id">@d.Info.Name</a></td>
+                <td>@DbEngines.Label(d.Info.Engine)</td>
+                <td class="hide-sm nowrap">@if (DbEngines.Endpoint(d.Info) is { } endpoint) { <code>@endpoint</code> }</td>
+                <td class="hide-sm">@if (d.Info.Environment is { } env) { <span class="badge @(env.Equals("Production", StringComparison.OrdinalIgnoreCase) ? "accent" : "")">@env</span> }</td>
+                <td class="hide-sm">@if (d.ServerId is not null && Model.ServersById.GetValueOrDefault(d.ServerId) is { } srv) { <a href="~/Servers/Details?id=@srv.Id">@srv.Info.Hostname</a> }</td>
+                <td class="hide-sm">@Model.TeamsById.GetValueOrDefault(d.TeamId)?.Name</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+    </div>
+    @await Html.PartialAsync("_Pager", Paging.Pager(Model.Results, "p"))
+    <p class="hint">@Model.Results.Total @(Model.Results.Total == 1 ? "database" : "databases")</p>
+}

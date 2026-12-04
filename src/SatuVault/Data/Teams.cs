@@ -59,12 +59,13 @@ public sealed class Teams(Db db, FieldCipher cipher, TimeProvider clock)
         await c.ExecuteAsync("UPDATE teams SET name_enc = @enc WHERE id = @id AND deleted_at IS NULL",
             new { id, enc = cipher.EncryptString(name, NameAad(id)) }, tx);
 
-    /// <summary>Soft delete; refused while the team still owns live items or servers.</summary>
+    /// <summary>Soft delete; refused while the team still owns live items, servers or databases.</summary>
     public async Task<bool> DeleteAsync(MySqlConnection c, MySqlTransaction tx, string id)
     {
         var inUse = await c.ExecuteScalarAsync<bool>("""
             SELECT EXISTS (SELECT 1 FROM items WHERE team_id = @id AND deleted_at IS NULL)
                 OR EXISTS (SELECT 1 FROM servers WHERE team_id = @id AND deleted_at IS NULL)
+                OR EXISTS (SELECT 1 FROM db_instances WHERE team_id = @id AND deleted_at IS NULL)
             """, new { id }, tx);
         if (inUse) return false;
         await c.ExecuteAsync("UPDATE teams SET deleted_at = @now WHERE id = @id", new { id, now = clock.GetUtcNow().UtcDateTime }, tx);

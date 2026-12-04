@@ -10,7 +10,7 @@
         <p class="sub">Members see and edit their team's credentials and servers. Managers also add people and restore deleted items.</p>
     </div>
 </div>
-@if (Model.List.Count == 0)
+@if (Model.List.Total == 0)
 {
     <div class="empty">
         @Html.Icon("users-three", "xl")
@@ -24,7 +24,7 @@ else
     <table>
         <thead><tr><th>Team</th><th>Your role</th><th>Members</th></tr></thead>
         <tbody>
-        @foreach (var t in Model.List)
+        @foreach (var t in Model.List.Items)
         {
             <tr>
                 <td><a class="title-link" href="~/Teams/Details?id=@t.Id">@t.Name</a></td>
@@ -35,6 +35,7 @@ else
         </tbody>
     </table>
     </div>
+    @await Html.PartialAsync("_Pager", Paging.Pager(Model.List, "p"))
 }
 
 @if (me.IsAdmin)

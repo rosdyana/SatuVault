@@ -345,3 +345,22 @@ dialog p { font-size: 14px; line-height: 20px; }
   .hero h1 { font-size: 24px; line-height: 32px; }
   .panel { padding: 16px; }
 }
+
+/* ---- browser SSH terminal ---- */
+#term { height: calc(100vh - 220px); min-height: 320px; background: #0b0d10; border-radius: 8px; padding: 8px; overflow: hidden; }
+#term:not([hidden]) { display: block; }
+#term .xterm { height: 100%; }
+#session-banner { align-items: center; justify-content: space-between; flex-wrap: wrap; }
+
+/* ---- pagination (shared _Pager partial and Audit) ---- */
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin: 16px 0; }
+.pager .pager-range { font-size: 14px; color: var(--muted); padding: 0 4px; }
+.pager .pager-pages { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.pager .pager-gap { color: var(--muted); padding: 4px 2px; }
+.pager [aria-disabled="true"] { opacity: 0.45; pointer-events: none; }
+.pager [aria-current="page"] { pointer-events: none; }
+/* Browser RDP (js/session-rdp.js) */
+#rdp-host { width: 100%; height: calc(100vh - 220px); min-height: 360px; background: #0b0d10; border-radius: 8px; overflow: hidden; }
+#rdp-host:not([hidden]) { display: block; }
+.rdp-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.rdp-toolbar[hidden] { display: none; }

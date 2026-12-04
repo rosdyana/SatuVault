@@ -1,0 +1,58 @@
+@page
+@model SatuVault.Pages.Databases.EditModel
+@{
+    ViewData["Title"] = Model.IsNew ? "New database" : $"Edit {Model.Input.Name}";
+}
+<div class="page-head">
+    <div>
+        <a class="crumb" href="@(Model.IsNew ? Url.Content("~/Databases") : Url.Content($"~/Databases/Details?id={Model.Id}"))">@Html.Icon("hard-drives")@(Model.IsNew ? "Databases" : Model.Input.Name)</a>
+        <h1>@(Model.IsNew ? "New database" : "Edit database")</h1>
+    </div>
+</div>
+<form method="post" class="stack panel" autocomplete="off">
+    <div asp-validation-summary="ModelOnly"></div>
+    <input type="hidden" asp-for="Input.Version">
+    @if (Model.IsNew)
+    {
+        <label>Team
+            <select asp-for="Input.TeamId" required>
+                <option value="">Choose…</option>
+                @foreach (var t in Model.EditableTeams) { <option value="@t.Id">@t.Name</option> }
+            </select>
+        </label>
+    }
+    <div class="grid2">
+        <label>Name <input asp-for="Input.Name" required maxlength="200" placeholder="orders-prod"></label>
+        <label>Engine
+            <select asp-for="Input.Engine">
+                @foreach (var e in Enum.GetValues<DbEngine>()) { <option value="@e">@DbEngines.Label(e)</option> }
+            </select>
+        </label>
+    </div>
+    <div class="grid2">
+        <label>Host <input asp-for="Input.Host" maxlength="255" placeholder="sql-01.corp.local"></label>
+        <label>Port <input asp-for="Input.Port" type="number" min="1" max="65535" placeholder="default for the engine"></label>
+    </div>
+    <div class="grid2">
+        <label>Instance <input asp-for="Input.Instance" maxlength="200" placeholder="SQLEXPRESS"></label>
+        <label>Version <input asp-for="Input.EngineVersion" maxlength="100" placeholder="8.0.36"></label>
+    </div>
+    <label>Database names <input asp-for="Input.DatabaseNames" maxlength="1000" placeholder="orders, billing, audit"></label>
+    <div class="grid2">
+        <label>Environment <input asp-for="Input.Environment" maxlength="50" placeholder="Production" list="envs"></label>
+        <label>Location <input asp-for="Input.Location" maxlength="200" placeholder="DC Jakarta, rack 4"></label>
+    </div>
+    <label>Server <span class="muted">(optional link)</span>
+        <select asp-for="Input.ServerId">
+            <option value="">None</option>
+            @foreach (var s in Model.TeamServers) { <option value="@s.Id">@s.Info.Hostname @(s.Info.IpAddress is null ? "" : $"({s.Info.IpAddress})")</option> }
+        </select>
+    </label>
+    <datalist id="envs"><option value="Production"></option><option value="Staging"></option><option value="Development"></option><option value="DR"></option></datalist>
+    <label>Notes <textarea asp-for="Input.Notes" maxlength="4000"></textarea></label>
+    <p class="note info">@Html.Icon("info")<span>Don't put passwords here: add the login as a credential linked to this database.</span></p>
+    <div class="form-actions">
+        <button>@(Model.IsNew ? "Create database" : "Save changes")</button>
+        <a class="button secondary" href="@(Model.IsNew ? Url.Content("~/Databases") : Url.Content($"~/Databases/Details?id={Model.Id}"))">Cancel</a>
+    </div>
+</form>

@@ -3,6 +3,7 @@ using SatuVault.Audit;
 using SatuVault.Crypto;
 using SatuVault.Data;
 using SatuVault.Security;
+using SatuVault.Services;
 
 namespace SatuVault.Cli;
 
@@ -14,10 +15,11 @@ namespace SatuVault.Cli;
 ///   restore-key    rebuild master.key on this machine from a backup
 ///   verify-audit   check the audit chain
 ///   reset-setup-token  replace a lost setup token (only before the first admin is set)
+///   gateway-keygen  create the RDP gateway provisioner key pair (--force replaces it; --protection as for init)
 /// </summary>
 public static class Commands
 {
-    public static readonly string[] Names = ["init", "migrate", "backup-key", "restore-key", "verify-audit", "reset-setup-token"];
+    public static readonly string[] Names = ["init", "migrate", "backup-key", "restore-key", "verify-audit", "reset-setup-token", "gateway-keygen"];
 
     public static bool IsCommand(string[] args) => args.Length > 0 && Names.Contains(args[0]);
 
@@ -36,6 +38,7 @@ public static class Commands
                 case "restore-key": return Restore(opts, Arg("--in") ?? throw new ArgumentException("--in <file> is required"), Arg("--protection"), env);
                 case "verify-audit": return await VerifyAudit(config, opts);
                 case "reset-setup-token": return await ResetSetupToken(config, opts);
+                case "gateway-keygen": return GatewayKeygen(opts, Arg("--protection"), args.Contains("--force"), env);
             }
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or MySqlConnector.MySqlException)
@@ -147,6 +150,27 @@ public static class Commands
         var r = await log.VerifyAsync();
         Console.WriteLine(r.Intact ? $"Audit chain intact ({r.Checked} events)" : $"AUDIT CHAIN BROKEN at #{r.FirstBadSeq}: {r.Problem}");
         return r.Intact ? 0 : 3;
+    }
+
+    private static int GatewayKeygen(SatuOptions opts, string? protection, bool force, IHostEnvironment env)
+    {
+        Directory.CreateDirectory(opts.KeyDirectory);
+        if (File.Exists(opts.GatewayProvisionerKeyPath) && !force)
+            throw new InvalidOperationException($"{opts.GatewayProvisionerKeyPath} already exists. Refusing to replace it; use --force only if you will also update gateway.json with the new public key.");
+        using var rsa = System.Security.Cryptography.RSA.Create(2048);
+        GatewayTokens.SaveProvisionerKey(opts.GatewayProvisionerKeyPath, rsa, ParseProtection(protection, env));
+        File.WriteAllText(opts.GatewayProvisionerPublicKeyPath, rsa.ExportSubjectPublicKeyInfoPem());
+        Console.WriteLine($"""
+            Provisioner private key: {opts.GatewayProvisionerKeyPath} (protected; keep it on this server)
+            Provisioner public key:  {opts.GatewayProvisionerPublicKeyPath}
+
+            Set this in the gateway's gateway.json (see docs/DEPLOY-GATEWAY.md):
+
+                "ProvisionerPublicKeyFile": "{opts.GatewayProvisionerPublicKeyPath.Replace('\\', '/')}"
+
+            Then restart the Devolutions Gateway service and set SatuVault:Gateway:Enabled to true.
+            """);
+        return 0;
     }
 
     private static async Task<int> ResetSetupToken(IConfiguration config, SatuOptions opts)

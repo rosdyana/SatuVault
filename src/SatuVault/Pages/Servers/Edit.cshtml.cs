@@ -19,9 +19,13 @@ public sealed class EditModel(VaultService vault, Data.Teams teams) : AppPageMod
         public string? Environment { get; set; }
         public string? Location { get; set; }
         public string? Notes { get; set; }
+        public int? SshPort { get; set; }
+        public int? RdpPort { get; set; }
+        public bool ClearHostKey { get; set; }
         public int Version { get; set; }
 
-        public ServerInfo ToInfo() => new(Hostname, IpAddress, Os, Cpu, Ram, Disk, AssetId, Environment, Location, Notes);
+        /// <summary>The pinned host key is never taken from the form; the caller passes the stored value.</summary>
+        public ServerInfo ToInfo(string? sshHostKey) => new(Hostname, IpAddress, Os, Cpu, Ram, Disk, AssetId, Environment, Location, Notes, SshPort, RdpPort, sshHostKey);
     }
 
     [BindProperty] public InputModel Input { get; set; } = new();
@@ -29,9 +33,14 @@ public sealed class EditModel(VaultService vault, Data.Teams teams) : AppPageMod
 
     public bool IsNew => Id is null;
     public List<Team> EditableTeams { get; private set; } = [];
+    /// <summary>Host key pinned on first SSH login; shown read-only.</summary>
+    public string? PinnedHostKey { get; private set; }
 
-    private async Task LoadAsync() =>
+    private async Task LoadAsync()
+    {
         EditableTeams = (await teams.ListAsync(Me.VisibleTeamIds)).Where(t => Me.CanEdit(t.Id)).ToList();
+        if (!IsNew) PinnedHostKey = (await vault.GetServerAsync(Me, Id!)).Info.SshHostKey;
+    }
 
     public async Task<IActionResult> OnGetAsync(string? team) => await Act(async () =>
     {
@@ -44,6 +53,7 @@ public sealed class EditModel(VaultService vault, Data.Teams teams) : AppPageMod
             {
                 TeamId = s.TeamId, Hostname = i.Hostname, IpAddress = i.IpAddress, Os = i.Os, Cpu = i.Cpu, Ram = i.Ram, Disk = i.Disk,
                 AssetId = i.AssetId, Environment = i.Environment, Location = i.Location, Notes = i.Notes, Version = s.Version,
+                SshPort = i.SshPort, RdpPort = i.RdpPort,
             };
         }
         else
@@ -64,11 +74,13 @@ public sealed class EditModel(VaultService vault, Data.Teams teams) : AppPageMod
         if (IsNew)
         {
             if (string.IsNullOrEmpty(Input.TeamId)) throw new InvalidInputException("Choose a team");
-            var id = await vault.CreateServerAsync(Me, Req, Input.TeamId, Input.ToInfo());
+            var id = await vault.CreateServerAsync(Me, Req, Input.TeamId, Input.ToInfo(null));
             Flash = "Server saved.";
             return RedirectToPage("Details", new { id });
         }
-        await vault.UpdateServerAsync(Me, Req, Id!, Input.Version, Input.ToInfo());
+        // Keep the stored host key unless the user asked to clear it.
+        var current = await vault.GetServerAsync(Me, Id!);
+        await vault.UpdateServerAsync(Me, Req, Id!, Input.Version, Input.ToInfo(Input.ClearHostKey ? null : current.Info.SshHostKey));
         Flash = "Server saved.";
         return RedirectToPage("Details", new { id = Id });
     }, LoadAsync);

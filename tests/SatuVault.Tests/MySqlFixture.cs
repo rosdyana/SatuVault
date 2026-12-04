@@ -65,6 +65,25 @@ public sealed class TestDb : IAsyncDisposable
     }
 }
 
+/// <summary>
+/// Stands in for the gateway in VaultService tests. Disabled by default (as DisabledRdpGateway is). When enabled it
+/// records any provisioning call, which a manual RDP session must never make.
+/// </summary>
+public sealed class StubRdpGateway : IRdpGateway
+{
+    public bool Enabled { get; set; }
+    public Uri? UpstreamRdpUrl => null;
+    public int ProvisionCalls { get; private set; }
+
+    public Task<RdpGrant> ProvisionAsync(string host, int port, string targetUser, string targetPassword, CancellationToken ct)
+    {
+        ProvisionCalls++;
+        throw new InvalidOperationException("ProvisionAsync must not be called for a manual session");
+    }
+
+    public RdpGrant CreatePassthroughGrant(string host, int port) => new("stub-association", $"{host}:{port}", "", "");
+}
+
 /// <summary>All app services wired over a <see cref="TestDb"/>, with a controllable clock.</summary>
 public sealed class Env : IAsyncDisposable
 {
@@ -77,7 +96,10 @@ public sealed class Env : IAsyncDisposable
     public Teams Teams { get; }
     public Items Items { get; }
     public Servers Servers { get; }
+    public Databases Databases { get; }
     public AuditLog Audit { get; }
+    public SessionTickets Tickets { get; }
+    public StubRdpGateway Gateway { get; } = new();
     public VaultService Vault { get; }
 
     public static readonly RequestInfo Req = new("10.1.2.3", "xunit");
@@ -91,8 +113,10 @@ public sealed class Env : IAsyncDisposable
         Teams = new Teams(db, Cipher, Clock);
         Items = new Items(db, Cipher, Clock);
         Servers = new Servers(db, Cipher, Clock);
+        Databases = new Databases(db, Cipher, Clock);
         Audit = new AuditLog(db, Cipher, Keys, NullLogger<AuditLog>.Instance);
-        Vault = new VaultService(db, Items, Servers, Teams, Users, Audit);
+        Tickets = new SessionTickets(Clock);
+        Vault = new VaultService(db, Items, Servers, Databases, Teams, Users, Audit, Tickets, Gateway);
     }
 
     public static async Task<Env> CreateAsync() => new(await TestDb.CreateAsync());

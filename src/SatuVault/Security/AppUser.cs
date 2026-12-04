@@ -90,16 +90,26 @@ public sealed class AppUserMiddleware(RequestDelegate next)
 /// <summary>Headers for every response; pages that show secrets also must not be cached.</summary>
 public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 {
+    /// <summary>A page may put its own CSP string in HttpContext.Items under this key; it replaces the default for that response.</summary>
+    public const string CspItemKey = "satu.csp";
+
+    public const string DefaultCsp = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; " +
+                                     "form-action 'self' https://login.microsoftonline.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
+
     public Task InvokeAsync(HttpContext ctx)
     {
         var h = ctx.Response.Headers;
-        h.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; " +
-                                  "form-action 'self' https://login.microsoftonline.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
+        // Set when the response starts, so a page can still change the policy while it runs.
+        ctx.Response.OnStarting(() =>
+        {
+            h.ContentSecurityPolicy = ctx.Items[CspItemKey] as string ?? DefaultCsp;
+            return Task.CompletedTask;
+        });
         h.XContentTypeOptions = "nosniff";
         h.XFrameOptions = "DENY";
         h["Referrer-Policy"] = "same-origin";
         h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
-        if (!ctx.Request.Path.StartsWithSegments("/css") && !ctx.Request.Path.StartsWithSegments("/js"))
+        if (!ctx.Request.Path.StartsWithSegments("/css") && !ctx.Request.Path.StartsWithSegments("/js") && !ctx.Request.Path.StartsWithSegments("/lib"))
             h.CacheControl = "no-store";
         return next(ctx);
     }

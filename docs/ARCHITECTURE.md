@@ -36,7 +36,7 @@ Browser ──HTTPS── IIS (TLS, /this_platform app, ASP.NET Core Module, in-
   Geist Mono fonts (OFL, `fonts/OFL.txt`), Phosphor icons as an SVG sprite (MIT, `icons.svg`).
 - NuGet dependencies: MySqlConnector, Dapper, QRCoder, Microsoft.AspNetCore.Authentication.OpenIdConnect.
   TOTP, encryption and the audit chain are implemented in-repo on .NET's built-in crypto.
-- The same executable has CLI commands: `init`, `migrate`, `backup-key`, `restore-key`, `verify-audit`.
+- The same executable has CLI commands: `init`, `migrate`, `backup-key`, `restore-key`, `verify-audit`, `gateway-keygen`.
 
 ## 3. Encryption
 
@@ -103,7 +103,8 @@ users(id, oid_idx UNIQUE, email_idx, email_enc, name_enc, totp_secret_enc, totp_
 teams(id, name_enc, created_at, created_by)
 team_members(team_id, user_id, role, added_at, added_by)
 servers(id, team_id, data_enc, created_*, updated_*, deleted_at)
-items(id, team_id, kind, server_id NULL, meta_enc, secret_enc, version, created_*, updated_*, deleted_at)
+db_instances(id, team_id, server_id NULL, data_enc, version, created_*, updated_*, deleted_at)   -- database inventory (002); "databases" is reserved in MySQL
+items(id, team_id, kind, server_id NULL, database_id NULL, meta_enc, secret_enc, version, created_*, updated_*, deleted_at)
 item_versions(item_id, version, meta_enc, secret_enc, changed_at, changed_by)
 audit_events(seq, ts, actor_id, action, target_type, target_id, details_enc, mac)
 audit_head(id = 1, seq, mac)

@@ -5,18 +5,23 @@ using SatuVault.Services;
 
 namespace SatuVault.Pages.Servers;
 
-public sealed class DetailsModel(VaultService vault, Data.Items items, Data.Teams teams, Users users) : AppPageModel
+public sealed class DetailsModel(VaultService vault, Data.Items items, Data.Databases databases, Data.Teams teams, Users users) : AppPageModel
 {
     public Server Server { get; private set; } = null!;
     public Team? Team { get; private set; }
-    public List<Item> Credentials { get; private set; } = [];
+    [BindProperty(SupportsGet = true, Name = "p")] public int P { get; set; } = 1;
+
+    public PagedList<Item> Credentials { get; private set; } = Paging.Of<Item>([], 1);
+    /// <summary>Live databases that run on this server.</summary>
+    public List<DatabaseRecord> LinkedDatabases { get; private set; } = [];
     public Dictionary<string, UserRecord> UsersById { get; private set; } = [];
 
     public async Task<IActionResult> OnGetAsync(string id) => await Act(async () =>
     {
         Server = await vault.GetServerAsync(Me, id);
         Team = await teams.GetAsync(Server.TeamId);
-        Credentials = await items.ListAsync([Server.TeamId], serverId: id);
+        Credentials = Paging.Of(await items.ListAsync([Server.TeamId], serverId: id), P);
+        LinkedDatabases = await databases.ListByServerAsync(id);
         UsersById = await users.GetManyAsync([Server.UpdatedBy]);
         return Page();
     }, () => Redirect("~/Servers"));

@@ -26,6 +26,7 @@ public sealed record Item(
     string TeamId,
     ItemKind Kind,
     string? ServerId,
+    string? DatabaseId,
     ItemMeta Meta,
     int Version,
     DateTime CreatedAt,
@@ -52,6 +53,7 @@ public sealed class Items(Db db, FieldCipher cipher, TimeProvider clock)
         public string TeamId { get; set; } = "";
         public string Kind { get; set; } = "";
         public string? ServerId { get; set; }
+        public string? DatabaseId { get; set; }
         public byte[] MetaEnc { get; set; } = [];
         public int Version { get; set; }
         public DateTime CreatedAt { get; set; }
@@ -62,17 +64,17 @@ public sealed class Items(Db db, FieldCipher cipher, TimeProvider clock)
     }
 
     private const string Columns = """
-        id AS Id, team_id AS TeamId, kind AS Kind, server_id AS ServerId, meta_enc AS MetaEnc, version AS Version,
+        id AS Id, team_id AS TeamId, kind AS Kind, server_id AS ServerId, database_id AS DatabaseId, meta_enc AS MetaEnc, version AS Version,
         created_at AS CreatedAt, created_by AS CreatedBy, updated_at AS UpdatedAt, updated_by AS UpdatedBy, deleted_at AS DeletedAt
         """;
 
-    private Item Map(Row r) => new(r.Id, r.TeamId, r.Kind == "secret" ? ItemKind.Secret : ItemKind.Credential, r.ServerId,
+    private Item Map(Row r) => new(r.Id, r.TeamId, r.Kind == "secret" ? ItemKind.Secret : ItemKind.Credential, r.ServerId, r.DatabaseId,
         cipher.DecryptJson<ItemMeta>(r.MetaEnc, MetaAad(r.Id, r.Version)), r.Version,
         r.CreatedAt, r.CreatedBy, r.UpdatedAt, r.UpdatedBy, r.DeletedAt);
 
     private static string KindText(ItemKind k) => k == ItemKind.Secret ? "secret" : "credential";
 
-    public async Task<List<Item>> ListAsync(IEnumerable<string> teamIds, bool deleted = false, string? serverId = null)
+    public async Task<List<Item>> ListAsync(IEnumerable<string> teamIds, bool deleted = false, string? serverId = null, string? databaseId = null)
     {
         var ids = teamIds.ToArray();
         if (ids.Length == 0) return [];
@@ -81,7 +83,8 @@ public sealed class Items(Db db, FieldCipher cipher, TimeProvider clock)
             SELECT {Columns} FROM items
             WHERE team_id IN @ids AND deleted_at IS {(deleted ? "NOT NULL" : "NULL")}
               AND (@serverId IS NULL OR server_id = @serverId)
-            """, new { ids, serverId });
+              AND (@databaseId IS NULL OR database_id = @databaseId)
+            """, new { ids, serverId, databaseId });
         return rows.Select(Map).OrderBy(i => i.Meta.Title, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
@@ -106,16 +109,16 @@ public sealed class Items(Db db, FieldCipher cipher, TimeProvider clock)
         return old is null ? null : cipher.DecryptJson<ItemSecret>(old, SecretAad(id, version.Value));
     }
 
-    public async Task<string> CreateAsync(MySqlConnection c, MySqlTransaction tx, string teamId, ItemKind kind, string? serverId, ItemMeta meta, ItemSecret secret, string by)
+    public async Task<string> CreateAsync(MySqlConnection c, MySqlTransaction tx, string teamId, ItemKind kind, string? serverId, string? databaseId, ItemMeta meta, ItemSecret secret, string by)
     {
         var id = Guid.NewGuid().ToString();
         var now = clock.GetUtcNow().UtcDateTime;
         await c.ExecuteAsync("""
-            INSERT INTO items (id, team_id, kind, server_id, meta_enc, secret_enc, version, created_at, created_by, updated_at, updated_by)
-            VALUES (@id, @teamId, @kind, @serverId, @meta, @secret, 1, @now, @by, @now, @by)
+            INSERT INTO items (id, team_id, kind, server_id, database_id, meta_enc, secret_enc, version, created_at, created_by, updated_at, updated_by)
+            VALUES (@id, @teamId, @kind, @serverId, @databaseId, @meta, @secret, 1, @now, @by, @now, @by)
             """, new
         {
-            id, teamId, kind = KindText(kind), serverId,
+            id, teamId, kind = KindText(kind), serverId, databaseId,
             meta = cipher.EncryptJson(meta, MetaAad(id, 1)),
             secret = cipher.EncryptJson(secret, SecretAad(id, 1)),
             now, by,
@@ -127,7 +130,7 @@ public sealed class Items(Db db, FieldCipher cipher, TimeProvider clock)
     /// Saves a new version. <paramref name="secret"/> null keeps the current secret.
     /// The previous version is kept in item_versions.
     /// </summary>
-    public async Task<int> UpdateAsync(MySqlConnection c, MySqlTransaction tx, string id, int expectedVersion, string? serverId, ItemMeta meta, ItemSecret? secret, string by)
+    public async Task<int> UpdateAsync(MySqlConnection c, MySqlTransaction tx, string id, int expectedVersion, string? serverId, string? databaseId, ItemMeta meta, ItemSecret? secret, string by)
     {
         var cur = await c.QuerySingleOrDefaultAsync<(byte[] Meta, byte[] Secret, int Version, DateTime UpdatedAt, string UpdatedBy)?>(
             "SELECT meta_enc, secret_enc, version, updated_at, updated_by FROM items WHERE id = @id AND deleted_at IS NULL FOR UPDATE",
@@ -142,12 +145,12 @@ public sealed class Items(Db db, FieldCipher cipher, TimeProvider clock)
         var next = v + 1;
         secret ??= cipher.DecryptJson<ItemSecret>(cur.Value.Secret, SecretAad(id, v));
         await c.ExecuteAsync("""
-            UPDATE items SET server_id = @serverId, meta_enc = @meta, secret_enc = @secret, version = @next,
+            UPDATE items SET server_id = @serverId, database_id = @databaseId, meta_enc = @meta, secret_enc = @secret, version = @next,
                    updated_at = @now, updated_by = @by
             WHERE id = @id
             """, new
         {
-            id, serverId, next, by, now = clock.GetUtcNow().UtcDateTime,
+            id, serverId, databaseId, next, by, now = clock.GetUtcNow().UtcDateTime,
             meta = cipher.EncryptJson(meta, MetaAad(id, next)),
             secret = cipher.EncryptJson(secret, SecretAad(id, next)),
         }, tx);

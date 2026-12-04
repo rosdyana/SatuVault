@@ -64,6 +64,7 @@ else
                 <td>
                     @if (e.TargetType == "item" && e.TargetId is not null) { <a href="~/Items/Details?id=@e.TargetId">@(label ?? e.TargetId)</a> }
                     else if (e.TargetType == "server" && e.TargetId is not null) { <a href="~/Servers/Details?id=@e.TargetId">@(label ?? e.TargetId)</a> }
+                    else if (e.TargetType == "database" && e.TargetId is not null) { <a href="~/Databases/Details?id=@e.TargetId">@(label ?? e.TargetId)</a> }
                     else if (e.TargetType == "team" && e.TargetId is not null) { <a href="~/Teams/Details?id=@e.TargetId">@(label ?? e.TargetId)</a> }
                     else { @label }
                     @if (e.TargetType is not null) { <div class="sub">@e.TargetType</div> }
@@ -75,9 +76,18 @@ else
         </tbody>
     </table>
     </div>
-    @if (Model.Events.Count == 100)
+    @if (Model.HasOlder || Model.Before is not null)
     {
-        <p><a class="button secondary" href="?UserEmail=@Model.UserEmail&Action=@Model.Action&Target=@Model.Target&From=@Model.From?.ToString("yyyy-MM-dd")&To=@Model.To?.ToString("yyyy-MM-dd")&Before=@Model.Events[^1].Seq">Older events</a></p>
+        <nav class="pager" aria-label="Pagination">
+            @if (Model.Before is not null)
+            {
+                <a class="button secondary small" href="@Paging.Url(HttpContext.Request, "Before", null)">Newest</a>
+            }
+            @if (Model.HasOlder)
+            {
+                <a class="button secondary small" rel="next" href="@Paging.Url(HttpContext.Request, "Before", Model.Events[^1].Seq.ToString())">Older</a>
+            }
+        </nav>
     }
 }
 <p class="hint">@Html.Icon("shield-check") Every event is chained with a key the database never sees, so edits or deletions made directly in MySQL are caught by Verify integrity.</p>

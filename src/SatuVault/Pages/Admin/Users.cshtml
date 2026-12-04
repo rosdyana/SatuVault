@@ -14,7 +14,7 @@
 <table>
     <thead><tr><th>User</th><th>Status</th><th class="hide-sm">Last sign in</th><th>Action</th></tr></thead>
     <tbody>
-    @foreach (var u in Model.List)
+    @foreach (var u in Model.List.Items)
     {
         <tr>
             <td>@u.Email<div class="sub">@u.Name</div></td>
@@ -33,6 +33,7 @@
                 {
                     <form method="post" class="row">
                         <input type="hidden" name="userId" value="@u.Id">
+                        <input type="hidden" name="p" value="@Model.P">
                         <select name="action" aria-label="Action for @u.Email" class="grow">
                             @if (u.IsAdmin) { <option value="revoke-admin">Remove admin</option> } else { <option value="grant-admin">Make admin</option> }
                             @if (u.Disabled) { <option value="enable">Enable</option> } else { <option value="disable">Disable</option> }
@@ -52,3 +53,4 @@
     </tbody>
 </table>
 </div>
+@await Html.PartialAsync("_Pager", Paging.Pager(Model.List, "p"))

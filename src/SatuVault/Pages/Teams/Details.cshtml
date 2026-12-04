@@ -10,7 +10,7 @@
     <div>
         <a class="crumb" href="~/Teams">@Html.Icon("users-three")Teams</a>
         <h1>@t.Name</h1>
-        <p class="sub">@Model.Members.Count @(Model.Members.Count == 1 ? "member" : "members")</p>
+        <p class="sub">@Model.Members.Total @(Model.Members.Total == 1 ? "member" : "members")</p>
     </div>
     <div class="row">
         <a class="button secondary" href="~/Items?team=@t.Id">@Html.Icon("key")Credentials</a>
@@ -23,7 +23,7 @@
 <table>
     <thead><tr><th>Email</th><th class="hide-sm">Name</th><th>Role</th>@if (manage) { <th class="actions-cell"><span class="hide-sm">Remove</span></th> }</tr></thead>
     <tbody>
-    @foreach (var (m, u) in Model.Members)
+    @foreach (var (m, u) in Model.Members.Items)
     {
         <tr>
             <td>@(u?.Email ?? m.UserId) @if (u?.Disabled == true) { <span class="badge warn">disabled</span> }</td>
@@ -33,6 +33,7 @@
                 {
                     <form method="post" asp-page-handler="Role" asp-route-id="@t.Id" class="row">
                         <input type="hidden" name="userId" value="@m.UserId">
+                        <input type="hidden" name="p" value="@Model.P">
                         <select name="role" aria-label="Role for @(u?.Email)" class="grow">
                             <option value="@TeamRole.Member" selected="@(m.Role == TeamRole.Member)">member</option>
                             <option value="@TeamRole.Manager" selected="@(m.Role == TeamRole.Manager)">manager</option>
@@ -50,6 +51,7 @@
                 <td class="actions-cell">
                     <form method="post" asp-page-handler="Remove" asp-route-id="@t.Id" data-confirm="Remove @(u?.Email) from @t.Name?" data-confirm-detail="They lose access to this team's credentials and servers right away." data-confirm-ok="Remove">
                         <input type="hidden" name="userId" value="@m.UserId">
+                        <input type="hidden" name="p" value="@Model.P">
                         <button class="small ghost" aria-label="Remove @(u?.Email)">@Html.Icon("trash")<span class="hide-sm">Remove</span></button>
                     </form>
                 </td>
@@ -59,12 +61,14 @@
     </tbody>
 </table>
 </div>
+@await Html.PartialAsync("_Pager", Paging.Pager(Model.Members, "p"))
 <p class="hint">Members can add, edit and delete credentials and servers. Managers also manage members and restore deleted items.</p>
 
 @if (manage)
 {
     <h2>Add member</h2>
     <form method="post" asp-page-handler="Add" asp-route-id="@t.Id" class="panel">
+        <input type="hidden" name="p" value="@Model.P">
         <div class="toolbar">
             <input asp-for="Email" type="email" placeholder="name@company.com" required aria-label="Email" class="grow-2">
             <select asp-for="Role" aria-label="Role">
@@ -78,6 +82,7 @@
 
     <h2>Settings</h2>
     <form method="post" asp-page-handler="Rename" asp-route-id="@t.Id" class="panel">
+        <input type="hidden" name="p" value="@Model.P">
         <div class="toolbar">
             <input asp-for="NewName" required maxlength="100" aria-label="Team name" class="grow-2">
             <button class="secondary">Rename team</button>

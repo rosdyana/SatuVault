@@ -4,10 +4,11 @@ using SatuVault.Services;
 
 namespace SatuVault.Pages.Items;
 
-public sealed class DetailsModel(VaultService vault, Data.Servers servers, Data.Teams teams, Users users) : AppPageModel
+public sealed class DetailsModel(VaultService vault, Data.Servers servers, Data.Databases databases, Data.Teams teams, Users users) : AppPageModel
 {
     public Item Item { get; private set; } = null!;
     public Server? Server { get; private set; }
+    public DatabaseRecord? Database { get; private set; }
     public Team? Team { get; private set; }
     public Dictionary<string, UserRecord> UsersById { get; private set; } = [];
 
@@ -15,6 +16,7 @@ public sealed class DetailsModel(VaultService vault, Data.Servers servers, Data.
     {
         Item = await vault.GetItemAsync(Me, id);
         Server = Item.ServerId is null ? null : await servers.GetAsync(Item.ServerId) is { DeletedAt: null } s ? s : null;
+        Database = Item.DatabaseId is null ? null : await databases.GetAsync(Item.DatabaseId) is { DeletedAt: null } d ? d : null;
         Team = await teams.GetAsync(Item.TeamId);
         UsersById = await users.GetManyAsync([Item.CreatedBy, Item.UpdatedBy]);
         return Page();

@@ -6,12 +6,14 @@ namespace SatuVault.Pages.Admin;
 
 public sealed class UsersModel(VaultService vault, Users users) : AppPageModel
 {
-    public List<UserRecord> List { get; private set; } = [];
+    [BindProperty(SupportsGet = true, Name = "p")] public int P { get; set; } = 1;
+
+    public PagedList<UserRecord> List { get; private set; } = Paging.Of<UserRecord>([], 1);
 
     public async Task<IActionResult> OnGetAsync()
     {
         if (!Me.IsAdmin) return NotFound();
-        List = await users.ListAsync();
+        List = Paging.Of(await users.ListAsync(), P);
         return Page();
     }
 
@@ -29,6 +31,6 @@ public sealed class UsersModel(VaultService vault, Users users) : AppPageModel
             default: throw new InvalidInputException("Unknown action");
         }
         Flash = "Done.";
-        return RedirectToPage();
-    }, () => RedirectToPage());
+        return RedirectToPage(new { p = P });
+    }, () => RedirectToPage(new { p = P }));
 }

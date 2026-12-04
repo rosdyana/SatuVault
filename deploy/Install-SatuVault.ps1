@@ -262,6 +262,26 @@ function Test-Prerequisite {
         }
         Write-Status -Tag 'ok' -Message 'WebAdministration module loaded'
     }
+
+    # Browser SSH sessions need the IIS WebSocket Protocol. The script doesn't install features,
+    # so only report it; RDP download and the rest of the app work without it.
+    $webSockets = $null
+    try {
+        if (Get-Command -Name Get-WindowsFeature -ErrorAction SilentlyContinue) {
+            $webSockets = [bool](Get-WindowsFeature -Name Web-WebSockets -ErrorAction Stop).Installed
+        } elseif (Get-Command -Name Get-WindowsOptionalFeature -ErrorAction SilentlyContinue) {
+            $webSockets = (Get-WindowsOptionalFeature -Online -FeatureName IIS-WebSockets -ErrorAction Stop).State -eq 'Enabled'
+        }
+    } catch {
+        $webSockets = $null
+    }
+    if ($webSockets -eq $true) {
+        Write-Status -Tag 'ok' -Message 'IIS WebSocket Protocol installed (browser SSH)'
+    } elseif ($webSockets -eq $false) {
+        Write-Status -Tag 'warn' -Message 'IIS WebSocket Protocol is not installed: browser SSH sessions will not work. Fix: Server: Install-WindowsFeature Web-WebSockets; client OS: Enable-WindowsOptionalFeature -Online -FeatureName IIS-WebSockets -All; then iisreset (docs/DEPLOY-IIS.md, Browser SSH)'
+    } else {
+        Write-Status -Tag 'warn' -Message 'could not check the IIS WebSocket Protocol feature; browser SSH needs Web-WebSockets (IIS-WebSockets on client Windows)'
+    }
 }
 
 # ----------------------------------------------------------------------------

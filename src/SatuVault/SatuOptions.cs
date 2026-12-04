@@ -22,8 +22,37 @@ public sealed class SatuOptions
     public int SessionHours { get; set; } = 8;
     public int IdleMinutes { get; set; } = 30;
 
+    /// <summary>Browser RDP through Devolutions Gateway. Off unless configured.</summary>
+    public GatewayOptions Gateway { get; set; } = new();
+
+    /// <summary>Browser SSH/RDP session options.</summary>
+    public SessionsOptions Sessions { get; set; } = new();
+
     public string MasterKeyPath => Path.Combine(KeyDirectory, "master.key");
     public string SetupTokenPath => Path.Combine(KeyDirectory, "setup-token.json");
+    public string GatewayProvisionerKeyPath => Path.Combine(KeyDirectory, "gateway-provisioner.key");
+    public string GatewayProvisionerPublicKeyPath => Path.Combine(KeyDirectory, "gateway-provisioner.pub.pem");
+}
+
+public sealed class GatewayOptions
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>Loopback base of the gateway, e.g. "http://127.0.0.1:7171". Preflight calls go to it, and the RDP relay
+    /// opens its WebSocket at the same address with a ws/wss scheme (path /jet/rdp).</summary>
+    public string? InternalUrl { get; set; }
+
+    /// <summary>Lifetime of the association and scope tokens.</summary>
+    public int TokenLifetimeSeconds { get; set; } = 60;
+}
+
+public sealed class SessionsOptions
+{
+    /// <summary>
+    /// Lets the user type a username and password on the session page instead of using a linked credential.
+    /// Typed passwords are never stored or logged.
+    /// </summary>
+    public bool AllowManualCredentials { get; set; } = true;
 }
 
 public sealed class EntraOptions

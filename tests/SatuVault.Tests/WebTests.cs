@@ -83,11 +83,12 @@ public sealed partial class WebTests : IAsyncLifetime
     [GeneratedRegex(@"<code id=""manual-key"">([A-Z2-7 ]+)</code>")]
     private static partial Regex ManualKeyRe();
 
-    private Browser NewBrowser() => new(_factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true }));
+    private Browser NewBrowser(WebApplicationFactory<Program>? factory = null) =>
+        new((factory ?? _factory).CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true }));
 
-    private async Task<Browser> SignInAsync(string email, bool enroll = true)
+    private async Task<Browser> SignInAsync(string email, bool enroll = true, WebApplicationFactory<Program>? factory = null)
     {
-        var b = NewBrowser();
+        var b = NewBrowser(factory);
         var res = await b.PostFormAsync("/Account/DevSignIn", "/Account/DevSignIn", new() { ["Email"] = email });
         Assert.Equal(HttpStatusCode.Redirect, res.StatusCode);
         if (!enroll) return b;
@@ -110,9 +111,9 @@ public sealed partial class WebTests : IAsyncLifetime
     }
 
     /// <summary>Admin via setup token, one team with the admin as manager.</summary>
-    private async Task<(Browser Admin, string TeamId)> AdminWithTeamAsync()
+    private async Task<(Browser Admin, string TeamId)> AdminWithTeamAsync(WebApplicationFactory<Program>? factory = null)
     {
-        var admin = await SignInAsync("admin@corp.test");
+        var admin = await SignInAsync("admin@corp.test", factory: factory);
         var setup = await admin.PostFormAsync("/Setup", "/Setup", new() { ["Token"] = Token, ["Code"] = admin.NextCode() });
         Assert.Equal("/Teams", setup.Headers.Location?.OriginalString);
         var created = await admin.PostFormAsync("/Teams", "/Teams?handler=Create", new() { ["NewName"] = "Social Media", ["ManagerEmail"] = "admin@corp.test" });
@@ -268,5 +269,93 @@ public sealed partial class WebTests : IAsyncLifetime
         Assert.Contains("\"item.create\"", csv);
         Assert.Contains("\"'=HYPERLINK", csv); // formula neutralised
         Assert.Contains("audit.verify", csv);
+    }
+
+    private static async Task<string> CreateServerAsync(Browser admin, string teamId)
+    {
+        var res = await admin.PostFormAsync($"/Servers/Edit?team={teamId}", "/Servers/Edit", new()
+        {
+            ["Input.TeamId"] = teamId, ["Input.Hostname"] = "app-01.corp.local", ["Input.IpAddress"] = "10.0.0.11",
+        });
+        Assert.Equal(HttpStatusCode.Redirect, res.StatusCode);
+        return Regex.Match(res.Headers.Location!.OriginalString, "id=([0-9a-f-]{36})").Groups[1].Value;
+    }
+
+    [Fact]
+    public async Task Session_api_needs_csrf_and_the_socket_needs_a_websocket_request()
+    {
+        var (admin, teamId) = await AdminWithTeamAsync();
+        var id = await CreateServerAsync(admin, teamId);
+
+        // No CSRF header -> rejected before any code is checked.
+        var noCsrf = await admin.Http.PostAsJsonAsync($"/api/servers/{id}/sessions", new { itemId = "x", protocol = "ssh", code = "123456" });
+        Assert.Equal(HttpStatusCode.BadRequest, noCsrf.StatusCode);
+
+        // A plain HTTP request to the terminal socket is not a session.
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.Http.GetAsync("/ws/ssh?ticket=nope")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.Http.GetAsync("/ws/rdp?ticket=nope")).StatusCode);
+    }
+
+    private static async Task<(HttpStatusCode Status, string Body)> PostSessionAsync(Browser b, string serverId, object body)
+    {
+        var csrf = Browser.MetaCsrf(await b.GetHtmlAsync($"/Servers/Details?id={serverId}"));
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"/api/servers/{serverId}/sessions") { Content = JsonContent.Create(body) };
+        req.Headers.Add("X-CSRF-TOKEN", csrf);
+        var res = await b.Http.SendAsync(req);
+        return (res.StatusCode, await res.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Session_page_offers_enter_credentials_when_no_credential_is_linked()
+    {
+        var (admin, teamId) = await AdminWithTeamAsync();
+        var id = await CreateServerAsync(admin, teamId);
+
+        var html = await admin.GetHtmlAsync($"/Servers/Session?id={id}&protocol=ssh");
+        Assert.Contains("id=\"session-manual\"", html);
+        Assert.Contains("name=\"mode\" value=\"manual\"", html);
+        Assert.DoesNotContain("id=\"session-saved\"", html);
+        Assert.DoesNotContain("No credentials are linked", html);
+    }
+
+    [Fact]
+    public async Task Manual_credentials_can_be_switched_off_by_configuration()
+    {
+        using var off = _factory.WithWebHostBuilder(b => b.UseSetting("SatuVault:Sessions:AllowManualCredentials", "false"));
+        var (admin, teamId) = await AdminWithTeamAsync(off);
+        var id = await CreateServerAsync(admin, teamId);
+
+        var (status, body) = await PostSessionAsync(admin, id, new { mode = "manual", protocol = "ssh", username = "root", password = "pw" });
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Contains("Entering credentials manually is disabled", body);
+
+        var html = await admin.GetHtmlAsync($"/Servers/Session?id={id}&protocol=ssh");
+        Assert.DoesNotContain("id=\"session-manual\"", html);
+        Assert.DoesNotContain("name=\"mode\"", html);
+    }
+
+    [Fact]
+    public async Task Manual_rdp_with_a_password_is_refused()
+    {
+        var (admin, teamId) = await AdminWithTeamAsync();
+        var id = await CreateServerAsync(admin, teamId);
+
+        var (status, body) = await PostSessionAsync(admin, id, new { mode = "manual", protocol = "rdp", username = "CORP\\svc", password = "typed" });
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Contains("not sent to SatuVault", body);
+    }
+
+    [Fact]
+    public async Task Only_the_session_page_relaxes_the_style_policy()
+    {
+        var (admin, teamId) = await AdminWithTeamAsync();
+        var id = await CreateServerAsync(admin, teamId);
+
+        var session = await admin.Http.GetAsync($"/Servers/Session?id={id}&protocol=ssh");
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+        Assert.Contains("style-src 'self' 'unsafe-inline'", session.Headers.GetValues("Content-Security-Policy").Single());
+
+        var details = await admin.Http.GetAsync($"/Servers/Details?id={id}");
+        Assert.DoesNotContain("unsafe-inline", details.Headers.GetValues("Content-Security-Policy").Single());
     }
 }

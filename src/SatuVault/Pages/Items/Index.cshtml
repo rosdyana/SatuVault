@@ -37,7 +37,7 @@
     }
 </form>
 
-@if (Model.Results.Count == 0)
+@if (Model.Results.Total == 0)
 {
     <div class="empty">
         @Html.Icon(filtered ? "magnifying-glass" : "key", "xl")
@@ -65,7 +65,7 @@ else
     <table>
         <thead><tr><th>Title</th><th>Username</th><th class="hide-sm">Server</th><th class="hide-sm">Team</th><th class="hide-sm">Updated</th></tr></thead>
         <tbody>
-        @foreach (var i in Model.Results)
+        @foreach (var i in Model.Results.Items)
         {
             <tr>
                 <td>
@@ -82,5 +82,6 @@ else
         </tbody>
     </table>
     </div>
-    <p class="hint">@Model.Results.Count @(Model.Results.Count == 1 ? "item" : "items")</p>
+    @await Html.PartialAsync("_Pager", Paging.Pager(Model.Results, "p"))
+    <p class="hint">@Model.Results.Total @(Model.Results.Total == 1 ? "item" : "items")</p>
 }

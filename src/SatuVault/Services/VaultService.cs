@@ -22,11 +22,15 @@ public sealed record SecretPatch(string? Password, string? SecretText, string? N
 
 public sealed record RevealResult(RevealStatus Status, IReadOnlyDictionary<string, string?>? Values = null, int FailuresLeft = 0, DateTime? LockedUntil = null);
 
+public enum SessionProtocol { Ssh, Rdp }
+
+public sealed record SessionStartResult(RevealStatus Status, string? Ticket = null, int FailuresLeft = 0, DateTime? LockedUntil = null, RdpGrant? Rdp = null);
+
 /// <summary>
 /// Every state change and every secret access goes through here: permission check,
 /// change, audit event (in the same transaction where there is one).
 /// </summary>
-public sealed class VaultService(Db db, Items items, Servers servers, Teams teams, Users users, AuditLog audit)
+public sealed class VaultService(Db db, Items items, Servers servers, Databases databases, Teams teams, Users users, AuditLog audit, SessionTickets tickets, IRdpGateway gateway)
 {
     public static readonly string[] SecretFields = ["password", "secret", "notes"];
 
@@ -84,6 +88,13 @@ public sealed class VaultService(Db db, Items items, Servers servers, Teams team
         if (s is null || s.DeletedAt is not null || s.TeamId != teamId) throw new InvalidInputException("Linked server must belong to the same team");
     }
 
+    private async Task CheckDatabaseLinkAsync(string teamId, string? databaseId)
+    {
+        if (databaseId is null) return;
+        var d = await databases.GetAsync(databaseId);
+        if (d is null || d.DeletedAt is not null || d.TeamId != teamId) throw new InvalidInputException("Linked database must belong to the same team");
+    }
+
     private static ItemMeta Clean(ItemMeta m)
     {
         if (string.IsNullOrWhiteSpace(m.Title)) throw new InvalidInputException("Title is required");
@@ -91,15 +102,16 @@ public sealed class VaultService(Db db, Items items, Servers servers, Teams team
         return new ItemMeta(m.Title.Trim(), N(m.Username), N(m.Url), N(m.Tags));
     }
 
-    public async Task<string> CreateItemAsync(AppUser u, RequestInfo req, string teamId, ItemKind kind, string? serverId, ItemMeta meta, ItemSecret secret)
+    public async Task<string> CreateItemAsync(AppUser u, RequestInfo req, string teamId, ItemKind kind, string? serverId, string? databaseId, ItemMeta meta, ItemSecret secret)
     {
         if (!u.CanEdit(teamId)) throw new ForbiddenException();
         meta = Clean(meta);
         await CheckServerLinkAsync(teamId, serverId);
+        await CheckDatabaseLinkAsync(teamId, databaseId);
         await using var c = await db.OpenAsync();
         await using var tx = await c.BeginTransactionAsync();
-        var id = await items.CreateAsync(c, tx, teamId, kind, serverId, meta, secret, u.Id);
-        await audit.WriteAsync(c, tx, u.Id, req, "item.create", "item", id, new { label = meta.Title, teamId, kind = kind.ToString(), serverId });
+        var id = await items.CreateAsync(c, tx, teamId, kind, serverId, databaseId, meta, secret, u.Id);
+        await audit.WriteAsync(c, tx, u.Id, req, "item.create", "item", id, new { label = meta.Title, teamId, kind = kind.ToString(), serverId, databaseId });
         await tx.CommitAsync();
         return id;
     }
@@ -110,18 +122,20 @@ public sealed class VaultService(Db db, Items items, Servers servers, Teams team
     /// doesn't need the old notes); with ReplaceAll (the editor loaded the secrets with a
     /// code) the form's values replace everything, including clearing fields.
     /// </summary>
-    public async Task UpdateItemAsync(AppUser u, RequestInfo req, string id, int expectedVersion, string? serverId, ItemMeta meta, SecretPatch? patch)
+    public async Task UpdateItemAsync(AppUser u, RequestInfo req, string id, int expectedVersion, string? serverId, string? databaseId, ItemMeta meta, SecretPatch? patch)
     {
         var item = await GetItemAsync(u, id);
         if (item.DeletedAt is not null) throw new InvalidInputException("Restore the item before editing it");
         meta = Clean(meta);
         await CheckServerLinkAsync(item.TeamId, serverId);
+        await CheckDatabaseLinkAsync(item.TeamId, databaseId);
         var changed = new List<string>();
         if (meta.Title != item.Meta.Title) changed.Add("title");
         if (meta.Username != item.Meta.Username) changed.Add("username");
         if (meta.Url != item.Meta.Url) changed.Add("url");
         if (meta.Tags != item.Meta.Tags) changed.Add("tags");
         if (serverId != item.ServerId) changed.Add("server");
+        if (databaseId != item.DatabaseId) changed.Add("database");
 
         ItemSecret? secret = null;
         if (patch is not null && (patch.ReplaceAll || patch.HasAny))
@@ -140,7 +154,7 @@ public sealed class VaultService(Db db, Items items, Servers servers, Teams team
 
         await using var c = await db.OpenAsync();
         await using var tx = await c.BeginTransactionAsync();
-        var v = await items.UpdateAsync(c, tx, id, expectedVersion, serverId, meta, secret, u.Id);
+        var v = await items.UpdateAsync(c, tx, id, expectedVersion, serverId, databaseId, meta, secret, u.Id);
         await audit.WriteAsync(c, tx, u.Id, req, "item.update", "item", id,
             new { label = meta.Title, previousLabel = item.Meta.Title == meta.Title ? null : item.Meta.Title, teamId = item.TeamId, version = v, changed });
         await tx.CommitAsync();
@@ -172,7 +186,10 @@ public sealed class VaultService(Db db, Items items, Servers servers, Teams team
         if (string.IsNullOrWhiteSpace(s.Hostname)) throw new InvalidInputException("Hostname is required");
         static string? N(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
         if (N(s.IpAddress) is { } ip && !System.Net.IPAddress.TryParse(ip, out _)) throw new InvalidInputException("IP address is not valid");
-        return new ServerInfo(s.Hostname.Trim(), N(s.IpAddress), N(s.Os), N(s.Cpu), N(s.Ram), N(s.Disk), N(s.AssetId), N(s.Environment), N(s.Location), N(s.Notes));
+        if (s.SshPort is { } sshPort && (sshPort < 1 || sshPort > 65535)) throw new InvalidInputException("SSH port must be between 1 and 65535");
+        if (s.RdpPort is { } rdpPort && (rdpPort < 1 || rdpPort > 65535)) throw new InvalidInputException("RDP port must be between 1 and 65535");
+        return new ServerInfo(s.Hostname.Trim(), N(s.IpAddress), N(s.Os), N(s.Cpu), N(s.Ram), N(s.Disk), N(s.AssetId), N(s.Environment), N(s.Location), N(s.Notes),
+            s.SshPort, s.RdpPort, N(s.SshHostKey));
     }
 
     public async Task<string> CreateServerAsync(AppUser u, RequestInfo req, string teamId, ServerInfo info)
@@ -222,6 +239,222 @@ public sealed class VaultService(Db db, Items items, Servers servers, Teams team
 
     public async Task LogRdpDownloadAsync(AppUser u, RequestInfo req, Server s) =>
         await audit.WriteAsync(u.Id, req, "server.rdp_download", "server", s.Id, new { label = s.Info.Hostname, teamId = s.TeamId });
+
+    /// <summary>
+    /// Verify the authenticator code and, if it matches, issue a short-lived ticket that the
+    /// SSH bridge exchanges for the connection details. The secret is decrypted here, but it
+    /// only ever goes into the server-side ticket, never to the browser.
+    /// </summary>
+    private const string RdpNotConfigured = "RDP in the browser is not configured";
+
+    public async Task<SessionStartResult> StartSessionAsync(AppUser u, RequestInfo req, string serverId, string itemId, SessionProtocol protocol, string code, CancellationToken ct = default)
+    {
+        var server = await SessionServerAsync(u, serverId);
+        var item = await GetItemAsync(u, itemId);
+        if (item.DeletedAt is not null || item.ServerId != serverId) throw new NotFoundException("Credential not found");
+        if (protocol == SessionProtocol.Rdp && !gateway.Enabled) throw new InvalidInputException(RdpNotConfigured);
+        var protocolName = ProtocolName(protocol);
+
+        var check = await users.VerifyCodeAsync(u.Id, code);
+        if (!check.Ok)
+        {
+            var locked = check.Outcome == TotpOutcome.Locked;
+            await audit.WriteAsync(u.Id, req, locked ? "totp.locked" : "totp.failed", "server", server.Id,
+                new { label = server.Info.Hostname, action = "session", protocol = protocolName });
+            return check.Outcome switch
+            {
+                TotpOutcome.Locked => new SessionStartResult(RevealStatus.Locked, LockedUntil: check.LockedUntil),
+                TotpOutcome.NotEnrolled => new SessionStartResult(RevealStatus.NotEnrolled),
+                _ => new SessionStartResult(RevealStatus.BadCode, FailuresLeft: check.FailuresLeft),
+            };
+        }
+
+        var (host, port) = SessionTarget(server, protocol);
+        await audit.WriteAsync(u.Id, req, "server.session_start", "server", server.Id, new
+        {
+            label = server.Info.Hostname, protocol = protocolName, itemId = item.Id, itemLabel = item.Meta.Title, host, port,
+        });
+
+        var secret = await items.GetSecretAsync(item.Id, null) ?? throw new NotFoundException("Credential not found");
+        if (protocol == SessionProtocol.Rdp)
+        {
+            if (string.IsNullOrEmpty(secret.Password)) throw new InvalidInputException("This credential has no password");
+            RdpGrant grant;
+            try
+            {
+                grant = await gateway.ProvisionAsync(host, port, item.Meta.Username ?? "", secret.Password, ct);
+            }
+            catch (AppException)
+            {
+                await audit.WriteAsync(u.Id, req, "server.gateway_error", "server", server.Id,
+                    new { label = server.Info.Hostname, protocol = protocolName, itemId = item.Id, host, port });
+                throw;
+            }
+            // The relay exchanges this ticket for the connection; it carries no credential.
+            var rdpTicket = IssueTicket(u.Id, server, item.Id, "rdp", host, port, username: null, password: null, privateKey: null);
+            return new SessionStartResult(RevealStatus.Ok, rdpTicket, Rdp: grant);
+        }
+
+        var text = secret.SecretText?.Trim();
+        var isKey = text is not null && text.StartsWith("-----BEGIN", StringComparison.Ordinal);
+        var ticket = IssueTicket(u.Id, server, item.Id, "ssh", host, port, item.Meta.Username,
+            password: secret.Password, privateKey: isKey ? secret.SecretText : null);
+        return new SessionStartResult(RevealStatus.Ok, ticket);
+    }
+
+    /// <summary>
+    /// Opens a session with a username and password typed in the browser, without a vault credential.
+    /// Nothing is looked up or decrypted and nothing is stored. The password is never audited.
+    /// SSH: the password goes into the server-side ticket, like a saved credential.
+    /// RDP: the password never reaches SatuVault. The grant is a passthrough (nothing is provisioned at the
+    /// gateway) and the browser's RDP client logs in itself.
+    /// </summary>
+    public async Task<SessionStartResult> StartManualSessionAsync(AppUser u, RequestInfo req, string serverId, SessionProtocol protocol, string username, string? password, CancellationToken ct = default)
+    {
+        var server = await SessionServerAsync(u, serverId);
+        if (protocol == SessionProtocol.Rdp && !gateway.Enabled) throw new InvalidInputException(RdpNotConfigured);
+        if (string.IsNullOrWhiteSpace(username)) throw new InvalidInputException("Username is required");
+        if (protocol == SessionProtocol.Rdp && !string.IsNullOrEmpty(password))
+            throw new InvalidInputException("The RDP password is entered in the browser and is not sent to SatuVault");
+        if (protocol == SessionProtocol.Ssh && string.IsNullOrEmpty(password)) throw new InvalidInputException("Password is required");
+        username = username.Trim();
+        var protocolName = ProtocolName(protocol);
+
+        var (host, port) = SessionTarget(server, protocol);
+        await audit.WriteAsync(u.Id, req, "server.session_start", "server", server.Id, new
+        {
+            label = server.Info.Hostname, protocol = protocolName, mode = "manual", username, host, port,
+        });
+
+        if (protocol == SessionProtocol.Rdp)
+        {
+            var grant = gateway.CreatePassthroughGrant(host, port);
+            var rdpTicket = IssueTicket(u.Id, server, itemId: null, "rdp", host, port, username: null, password: null, privateKey: null);
+            return new SessionStartResult(RevealStatus.Ok, rdpTicket, Rdp: grant);
+        }
+
+        var ticket = IssueTicket(u.Id, server, itemId: null, "ssh", host, port, username, password: password, privateKey: null);
+        return new SessionStartResult(RevealStatus.Ok, ticket);
+    }
+
+    /// <summary>The server a browser session may open: visible to the caller and not deleted.</summary>
+    private async Task<Server> SessionServerAsync(AppUser u, string serverId)
+    {
+        var server = await GetServerAsync(u, serverId);
+        if (server.DeletedAt is not null) throw new NotFoundException("Server not found");
+        return server;
+    }
+
+    private static string ProtocolName(SessionProtocol protocol) => protocol == SessionProtocol.Rdp ? "rdp" : "ssh";
+
+    /// <summary>Where the session connects: the IP address if set, otherwise the hostname, on the protocol's port.</summary>
+    private static (string Host, int Port) SessionTarget(Server server, SessionProtocol protocol)
+    {
+        var host = server.Info.IpAddress ?? server.Info.Hostname;
+        var port = protocol == SessionProtocol.Rdp ? server.Info.RdpPort ?? 3389 : server.Info.SshPort ?? 22;
+        return (host, port);
+    }
+
+    private string IssueTicket(string userId, Server server, string? itemId, string protocol, string host, int port,
+        string? username, string? password, string? privateKey) =>
+        tickets.Issue(new SessionTicket(userId, server.Id, itemId, protocol, host, port, username, password, privateKey, ExpiresAt: default));
+
+    /// <summary>Pin the SSH host key on first use. Only sets it if no key is pinned yet.</summary>
+    public async Task PinHostKeyAsync(string userId, RequestInfo req, string serverId, string hostKey)
+    {
+        var s = await servers.GetAsync(serverId);
+        if (s is null || s.DeletedAt is not null || s.Info.SshHostKey is not null) return;
+        await using var c = await db.OpenAsync();
+        await using var tx = await c.BeginTransactionAsync();
+        await servers.UpdateAsync(c, tx, serverId, s.Version, s.Info with { SshHostKey = hostKey }, userId);
+        await audit.WriteAsync(c, tx, userId, req, "server.hostkey_pinned", "server", serverId,
+            new { label = s.Info.Hostname, teamId = s.TeamId, hostKey });
+        await tx.CommitAsync();
+    }
+
+    public async Task LogHostKeyMismatchAsync(string userId, RequestInfo req, string serverId, string expected, string actual) =>
+        await audit.WriteAsync(userId, req, "server.hostkey_mismatch", "server", serverId,
+            new { label = (await servers.GetAsync(serverId))?.Info.Hostname, expected, actual });
+
+    public async Task LogSessionEndAsync(string userId, RequestInfo req, string serverId, string protocol, TimeSpan duration, string? reason) =>
+        await audit.WriteAsync(userId, req, "server.session_end", "server", serverId,
+            new { label = (await servers.GetAsync(serverId))?.Info.Hostname, protocol, seconds = (int)duration.TotalSeconds, reason });
+
+    /// <summary>
+    /// The RDP relay could not reach the gateway for a session that was already started.
+    /// </summary>
+    public async Task LogGatewayErrorAsync(string userId, RequestInfo req, string serverId, string? itemId, string host, int port) =>
+        await audit.WriteAsync(userId, req, "server.gateway_error", "server", serverId,
+            new { label = (await servers.GetAsync(serverId))?.Info.Hostname, protocol = "rdp", itemId, host, port });
+
+    // ---- databases ----
+
+    public async Task<DatabaseRecord> GetDatabaseAsync(AppUser u, string id)
+    {
+        var d = await databases.GetAsync(id) ?? throw new NotFoundException("Database not found");
+        if (!u.CanView(d.TeamId)) throw new NotFoundException("Database not found");
+        return d;
+    }
+
+    private static DatabaseInfo Clean(DatabaseInfo d)
+    {
+        if (string.IsNullOrWhiteSpace(d.Name)) throw new InvalidInputException("Name is required");
+        if (!Enum.IsDefined(d.Engine)) throw new InvalidInputException("Unknown engine");
+        static string? N(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
+        if (d.Port is { } port && (port < 1 || port > 65535)) throw new InvalidInputException("Port must be between 1 and 65535");
+        return new DatabaseInfo(d.Name.Trim(), d.Engine, N(d.Host), d.Port, N(d.Instance), N(d.DatabaseNames), N(d.Environment), N(d.Version), N(d.Location), N(d.Notes));
+    }
+
+    /// <summary>Audit details show engines by name, not by enum number.</summary>
+    private static object? ForAudit(object? v) => v is DbEngine e ? e.ToString() : v;
+
+    public async Task<string> CreateDatabaseAsync(AppUser u, RequestInfo req, string teamId, string? serverId, DatabaseInfo info)
+    {
+        if (!u.CanEdit(teamId)) throw new ForbiddenException();
+        info = Clean(info);
+        await CheckServerLinkAsync(teamId, serverId);
+        await using var c = await db.OpenAsync();
+        await using var tx = await c.BeginTransactionAsync();
+        var id = await databases.CreateAsync(c, tx, teamId, serverId, info, u.Id);
+        await audit.WriteAsync(c, tx, u.Id, req, "database.create", "database", id, new { label = info.Name, teamId, engine = info.Engine.ToString(), serverId });
+        await tx.CommitAsync();
+        return id;
+    }
+
+    public async Task UpdateDatabaseAsync(AppUser u, RequestInfo req, string id, int expectedVersion, string? serverId, DatabaseInfo info)
+    {
+        var d = await GetDatabaseAsync(u, id);
+        if (!u.CanEdit(d.TeamId)) throw new ForbiddenException();
+        if (d.DeletedAt is not null) throw new InvalidInputException("Restore the database before editing it");
+        info = Clean(info);
+        await CheckServerLinkAsync(d.TeamId, serverId);
+        var changes = new Dictionary<string, object?>();
+        foreach (var p in typeof(DatabaseInfo).GetProperties())
+        {
+            var from = p.GetValue(d.Info);
+            var to = p.GetValue(info);
+            if (!Equals(from, to)) changes[p.Name] = new { from = ForAudit(from), to = ForAudit(to) };
+        }
+        if (serverId != d.ServerId) changes["server"] = new { from = d.ServerId, to = serverId };
+        await using var c = await db.OpenAsync();
+        await using var tx = await c.BeginTransactionAsync();
+        var v = await databases.UpdateAsync(c, tx, id, expectedVersion, serverId, info, u.Id);
+        // Inventory isn't secret, so old and new values are kept in the (encrypted) audit details.
+        await audit.WriteAsync(c, tx, u.Id, req, "database.update", "database", id, new { label = info.Name, teamId = d.TeamId, version = v, changes });
+        await tx.CommitAsync();
+    }
+
+    public async Task SetDatabaseDeletedAsync(AppUser u, RequestInfo req, string id, bool deleted)
+    {
+        var d = await GetDatabaseAsync(u, id);
+        if (!u.CanEdit(d.TeamId)) throw new ForbiddenException();
+        if (!deleted && !u.CanManage(d.TeamId)) throw new ForbiddenException("Only team managers can restore databases");
+        await using var c = await db.OpenAsync();
+        await using var tx = await c.BeginTransactionAsync();
+        if (!await databases.SetDeletedAsync(c, tx, id, deleted, u.Id)) return;
+        await audit.WriteAsync(c, tx, u.Id, req, deleted ? "database.delete" : "database.restore", "database", id, new { label = d.Info.Name, teamId = d.TeamId });
+        await tx.CommitAsync();
+    }
 
     // ---- teams ----
 

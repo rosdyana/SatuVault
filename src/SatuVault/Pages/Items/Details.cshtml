@@ -56,6 +56,11 @@
             <dt>Server</dt>
             <dd>@Html.Icon("hard-drives")<a href="~/Servers/Details?id=@s.Id">@s.Info.Hostname</a> @if (s.Info.IpAddress is { } ip) { <code>@ip</code> }</dd>
         }
+        @if (Model.Database is { } db)
+        {
+            <dt>Database</dt>
+            <dd>@Html.Icon("hard-drives")<a href="~/Databases/Details?id=@db.Id">@db.Info.Name</a> <span class="muted">@DbEngines.Label(db.Info.Engine)</span></dd>
+        }
         @if (i.Meta.Tags is { } tags)
         {
             <dt>Tags</dt>

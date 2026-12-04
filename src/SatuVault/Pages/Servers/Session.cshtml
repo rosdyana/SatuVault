@@ -1,0 +1,139 @@
+@page
+@model SatuVault.Pages.Servers.SessionModel
+@{
+    var s = Model.Server;
+    var info = s.Info;
+    var rdpPage = Model.Protocol == "rdp";
+    var useRdp = rdpPage && Model.Available;
+    var useSsh = Model.Protocol == "ssh";
+    var hasSaved = Model.Credentials.Count > 0;
+    var allowManual = Model.AllowManual;
+    var defaultMode = hasSaved ? "saved" : "manual";
+    var bothModes = hasSaved && allowManual;
+    ViewData["Title"] = $"{(rdpPage ? "RDP" : "SSH")} · {info.Hostname}";
+}
+@section Head {
+    @if (useSsh)
+    {
+        <link rel="stylesheet" href="~/lib/xterm/xterm.css">
+    }
+}
+<div class="page-head">
+    <div>
+        <a class="crumb" href="~/Servers/Details?id=@s.Id">@Html.Icon("hard-drives")@info.Hostname</a>
+        <h1>Browser session</h1>
+        <p class="sub"><code>@Model.Target</code></p>
+    </div>
+</div>
+
+@if (!Model.Available)
+{
+    <div class="empty">
+        <p>Browser sessions for this protocol are not available yet.</p>
+    </div>
+}
+else
+{
+    <p class="note err" id="session-error" role="alert" hidden></p>
+    <p class="note info" id="session-banner" role="status" hidden>
+        <span id="session-banner-text"></span>
+        <button type="button" class="small secondary" id="session-new">New session</button>
+    </p>
+
+    @if (!hasSaved && !allowManual)
+    {
+        <div class="empty">
+            <p>No credentials are linked to this server yet. Add one with this server in the Server field, then come back here.</p>
+        </div>
+    }
+    else
+    {
+        <form id="session-form" class="stack panel" autocomplete="off" data-server-id="@s.Id">
+            @if (bothModes)
+            {
+                <fieldset class="mode-switch">
+                    <legend>Sign in with</legend>
+                    <label><input type="radio" name="mode" value="saved" checked="@(defaultMode == "saved" ? "checked" : null)"> Saved credential</label>
+                    <label><input type="radio" name="mode" value="manual" checked="@(defaultMode == "manual" ? "checked" : null)"> Enter credentials</label>
+                </fieldset>
+            }
+            else
+            {
+                <input type="hidden" name="mode" value="@defaultMode">
+            }
+
+            @if (hasSaved)
+            {
+                <fieldset id="session-saved" data-mode="saved" hidden="@(defaultMode == "saved" ? null : "hidden")" disabled="@(defaultMode == "saved" ? null : "disabled")">
+                    <label>Credential
+                        <select name="itemId" required>
+                            @foreach (var c in Model.Credentials)
+                            {
+                                <option value="@c.Id">@c.Meta.Title@(c.Meta.Username is { Length: > 0 } u ? $" ({u})" : "")</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Authenticator code
+                        <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="000000">
+                    </label>
+                    <p class="hint">The password or key stays on the server. Your browser only gets the @(useRdp ? "desktop" : "terminal").</p>
+                </fieldset>
+            }
+
+            @if (allowManual)
+            {
+                <fieldset id="session-manual" data-mode="manual" hidden="@(defaultMode == "manual" ? null : "hidden")" disabled="@(defaultMode == "manual" ? null : "disabled")">
+                    <label>Username
+                        <input name="username" autocomplete="username" maxlength="256" required spellcheck="false">
+                    </label>
+                    @if (useRdp)
+                    {
+                        <p class="hint">Use DOMAIN\user or user@@domain for domain accounts.</p>
+                    }
+                    <label>Password
+                        <input name="password" type="password" autocomplete="current-password" maxlength="1024" required>
+                    </label>
+                    @if (useRdp)
+                    {
+                        <p class="hint">Your password is used by your browser to log in through the gateway. SatuVault never receives it.</p>
+                    }
+                    else
+                    {
+                        <p class="hint">Your password is sent to SatuVault over HTTPS only to open this session. It is never stored.</p>
+                    }
+                </fieldset>
+            }
+
+            <div class="form-actions">
+                <button id="session-connect">Connect</button>
+            </div>
+        </form>
+    }
+
+    @if (useRdp)
+    {
+        <div id="rdp-toolbar" class="rdp-toolbar" hidden>
+            <button type="button" class="small secondary" id="rdp-ctrl-alt-del">Ctrl+Alt+Del</button>
+            <button type="button" class="small secondary" id="rdp-fullscreen">Full screen</button>
+            <button type="button" class="small secondary" id="rdp-disconnect">Disconnect</button>
+        </div>
+        <div id="rdp-host" hidden></div>
+    }
+    else
+    {
+        <div id="term" hidden></div>
+    }
+}
+
+@section Scripts {
+    @if (useRdp)
+    {
+        <script type="module" src="~/js/session-rdp.js" asp-append-version="true"></script>
+    }
+    else
+    {
+        <script src="~/lib/xterm/xterm.js" asp-append-version="true"></script>
+        <script src="~/lib/xterm/addon-fit.js" asp-append-version="true"></script>
+        <script src="~/js/session-ssh.js" asp-append-version="true"></script>
+    }
+}

@@ -77,13 +77,13 @@ public sealed class KeyRing
         return new KeyRing(keys, file.Current, protection);
     }
 
-    private static byte[] Protect(byte[] key, KeyProtection p) => p switch
+    internal static byte[] Protect(byte[] key, KeyProtection p) => p switch
     {
         KeyProtection.None => key,
         _ => DpapiProtect(key, p),
     };
 
-    private static byte[] Unprotect(byte[] data, KeyProtection p) => p switch
+    internal static byte[] Unprotect(byte[] data, KeyProtection p) => p switch
     {
         KeyProtection.None => data,
         _ => DpapiUnprotect(data, p),

@@ -38,6 +38,19 @@
         <label>Environment <input asp-for="Input.Environment" maxlength="50" placeholder="Production" list="envs"></label>
         <label>Location <input asp-for="Input.Location" maxlength="200" placeholder="DC Jakarta, rack 4"></label>
     </div>
+    <div class="grid2">
+        <label>SSH port <input asp-for="Input.SshPort" type="number" min="1" max="65535" placeholder="22"></label>
+        <label>RDP port <input asp-for="Input.RdpPort" type="number" min="1" max="65535" placeholder="3389"></label>
+    </div>
+    @if (Model.PinnedHostKey is not null)
+    {
+        <div class="stack">
+            <span>Pinned SSH host key</span>
+            <code>@Model.PinnedHostKey</code>
+            <label><input asp-for="Input.ClearHostKey" type="checkbox"> Clear pinned host key</label>
+            <p class="hint">The key is pinned the first time someone connects over SSH. Clear it only if the server's key was changed on purpose.</p>
+        </div>
+    }
     <datalist id="envs"><option value="Production"></option><option value="Staging"></option><option value="Development"></option><option value="DR"></option></datalist>
     <label>Notes <textarea asp-for="Input.Notes" maxlength="4000"></textarea></label>
     <p class="note info">@Html.Icon("info")<span>Don't put passwords here: add them as a credential linked to this server.</span></p>

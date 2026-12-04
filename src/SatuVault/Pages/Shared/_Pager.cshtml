@@ -1,0 +1,43 @@
+@model SatuVault.Pages.PagerModel
+@if (Model.TotalPages > 1)
+{
+    var pages = Paging.Window(Model.Page, Model.TotalPages);
+    <nav class="pager" aria-label="Pagination">
+        @if (Model.Page > 1)
+        {
+            <a class="button secondary small" rel="prev" href="@Paging.Url(Context.Request, Model.Param, (Model.Page - 1).ToString())">Previous</a>
+        }
+        else
+        {
+            <span class="button secondary small" aria-disabled="true">Previous</span>
+        }
+        <span class="pager-range">Showing @Model.First–@Model.Last of @Model.Total</span>
+        <span class="pager-pages">
+        @{ int? previous = null; }
+        @foreach (var n in pages)
+        {
+            if (previous is { } prev && n > prev + 1)
+            {
+                <span class="pager-gap" aria-hidden="true">…</span>
+            }
+            if (n == Model.Page)
+            {
+                <span class="button small" aria-current="page">@n</span>
+            }
+            else
+            {
+                <a class="button secondary small" href="@Paging.Url(Context.Request, Model.Param, n.ToString())" aria-label="Page @n">@n</a>
+            }
+            previous = n;
+        }
+        </span>
+        @if (Model.Page < Model.TotalPages)
+        {
+            <a class="button secondary small" rel="next" href="@Paging.Url(Context.Request, Model.Param, (Model.Page + 1).ToString())">Next</a>
+        }
+        else
+        {
+            <span class="button secondary small" aria-disabled="true">Next</span>
+        }
+    </nav>
+}

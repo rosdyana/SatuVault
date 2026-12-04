@@ -20,6 +20,7 @@
     <link rel="preload" href="~/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true">
     <script src="~/js/site.js" asp-append-version="true" defer></script>
+    @await RenderSectionAsync("Head", required: false)
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -31,6 +32,7 @@
             <nav aria-label="Main">
                 <a class="@Active("/Items")" aria-current="@Current("/Items")" href="~/Items">@Html.Icon("key")Credentials</a>
                 <a class="@Active("/Servers")" aria-current="@Current("/Servers")" href="~/Servers">@Html.Icon("hard-drives")Servers</a>
+                <a class="@Active("/Databases")" aria-current="@Current("/Databases")" href="~/Databases">@Html.Icon("hard-drives")Databases</a>
                 <a class="@Active("/Teams")" aria-current="@Current("/Teams")" href="~/Teams">@Html.Icon("users-three")Teams</a>
                 @if (me.IsAdmin)
                 {
@@ -84,5 +86,6 @@
         </div>
     </form>
 </dialog>
+@await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

@@ -53,6 +53,8 @@ $env:ASPNETCORE_ENVIRONMENT = "Production"
 .\SatuVault.exe migrate --app-user satuvault_app --app-host iis-server-ip
 ```
 
+The grants are per table and run only when `--app-user` is given. Re-run this command after every upgrade that adds a table: release 002 adds `db_instances`, which the app user can only read and write once the grant has been re-applied.
+
 Afterwards remove the `Admin` connection string from the file.
 
 ## 3. Entra app registration
@@ -138,6 +140,27 @@ $cred = Get-Credential CORP\svc-satuvault
 2. Open `https://abc.yyy.com/this_platform/Setup`, enter the setup token and a code → you are admin.
 3. Teams → create a team, add members (they must sign in once first).
 
+## Browser SSH (optional)
+
+On a server's page, **Open SSH** opens a terminal in the browser. The session page has two modes:
+
+- **Saved credential.** The user picks a credential linked to that server and enters a fresh authenticator code. SatuVault decrypts the password or key on the IIS host and logs in to the server. The password or key never reaches the browser.
+- **Enter credentials.** The user types a username and password. No credential is linked and no authenticator code is asked, because no vault secret is decrypted. The typed password is sent to SatuVault over HTTPS only to open the session, held in the one-minute server-side ticket, and never stored or logged. The page says so.
+
+The manual mode can be switched off with `SatuVault:Sessions:AllowManualCredentials` in `appsettings.json` (default `true`). When it is `false`, the "Enter credentials" option is hidden, and the API refuses manual sessions with HTTP 400 "Entering credentials manually is disabled".
+
+```json
+"SatuVault": {
+  "Sessions": { "AllowManualCredentials": true }
+}
+```
+
+- **IIS WebSocket Protocol** is required. The install script warns when it is missing. On Windows Server: `Install-WindowsFeature Web-WebSockets`. On client Windows: `Enable-WindowsOptionalFeature -Online -FeatureName IIS-WebSockets -All`. Then `iisreset`.
+- **Outbound TCP** from the IIS host to each target on port 22, or to the server's SSH port if one is set on its Edit page. Allow this from the IIS server only.
+- **Host key pinning.** The first successful connection stores the target's host key (`<algorithm> SHA256:<fingerprint>`) on the server record, shown read-only on its Edit page. Later connections must present the same key. If it changes, the session is refused, the browser shows the expected and received fingerprints, and an `server.hostkey_mismatch` audit event is written. If the change is expected, an editor ticks "Clear pinned host key" on the Edit page; the next connection pins the new key.
+- Each session writes `server.session_start` and `server.session_end` to the audit log. A session ends after `IdleMinutes` without keystrokes or after `SessionHours` in total. A manual session's `server.session_start` records `mode: "manual"` and the typed username, never the password.
+- RDP in the browser is optional and needs Devolutions Gateway on this host (see Browser RDP below). The .rdp download always works.
+
 ## Operations
 
 - **Verify the audit trail:** Audit log → Verify integrity, or `SatuVault.exe verify-audit`.
@@ -149,7 +172,7 @@ $cred = Get-Credential CORP\svc-satuvault
 - **Backups:** MySQL dump (everything is ciphertext) + the offline key backup. Test a restore:
   `SatuVault.exe restore-key --in backup.json` on a new server as the service account.
 - **Updates:** publish, stop the app pool, copy files (keep `appsettings.Production.json`), run
-  `migrate` if the release notes say so, start the pool.
+  `migrate --app-user ...` if the release notes say so (new tables need the grant re-applied), start the pool.
 
 ## Troubleshooting
 
@@ -161,3 +184,7 @@ $cred = Get-Credential CORP\svc-satuvault
 | Need the real error | `web.config` `stdoutLogEnabled` is off by default | Set `stdoutLogEnabled="true"` (or `-EnableStdoutLog`), recycle, read the newest `logs\stdout_*.log`. Turn it off again afterwards; the log can contain sensitive detail. |
 | Changes have no effect, or permissions look right but the app fails | Files were edited in a different copy (for example `D:\iis\satuvault` instead of `D:\apps\satuvault`) | Check the application's physical path: `Get-WebApplication -Site "<site>"`. Point it at `D:\apps\satuvault`, and set folder permissions on that folder. |
 | `No master key at ...` on startup | `init` was not run, or ran as another account / with another KeyDirectory | Run the `init` step (section 4, or the script) and check `SatuVault:KeyDirectory`. Never delete an existing `master.key`. |
+
+## Browser RDP (optional)
+
+To open RDP sessions in the browser, install Devolutions Gateway on this host and set the `SatuVault:Gateway` settings. See [DEPLOY-GATEWAY.md](DEPLOY-GATEWAY.md). The quick way is `deploy\Install-Gateway.ps1` on this host (its Quick install section is at the top of that doc). The browser only connects to this site on 443; SatuVault relays the RDP WebSocket to the gateway on loopback, so no extra port is opened. The app runs fine without it; browser RDP is unavailable while the gateway is disabled.

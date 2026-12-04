@@ -82,8 +82,9 @@ internal static class Seed
         var teams = new Teams(db, cipher, clock);
         var items = new Items(db, cipher, clock);
         var servers = new Servers(db, cipher, clock);
+        var databases = new Databases(db, cipher, clock);
         var audit = new AuditLog(db, cipher, ring, NullLogger<AuditLog>.Instance);
-        var vault = new VaultService(db, items, servers, teams, users, audit);
+        var vault = new VaultService(db, items, servers, databases, teams, users, audit, new SessionTickets(clock), new DisabledRdpGateway());
         var setup = new SetupToken(db, audit, Options.Create(opts));
 
         if (await setup.IsDoneAsync())
@@ -143,18 +144,18 @@ internal static class Seed
         var citra = await As("citra");
         var wp01 = await vault.CreateServerAsync(citra, Office, marketing, new ServerInfo("web-01.corp.local", "10.0.30.8", "Ubuntu 22.04 LTS", "2 vCPU", "4 GB", "80 GB", "AST-0210", "Production", "Cloud (Jakarta region)", "Company website (WordPress)"));
 
-        var appAdmin = await vault.CreateItemAsync(bob, Office, infra, ItemKind.Credential, app01, new ItemMeta("app-01 local Administrator", "Administrator", null, "windows, prod"), new ItemSecret("Xk7#pQ2!vLm9@Rt4", null, "Rotated quarterly. Break-glass only; normally use your domain account."));
-        await vault.CreateItemAsync(bob, Office, infra, ItemKind.Credential, db01, new ItemMeta("db-01 MySQL root", "root", null, "mysql, prod"), new ItemSecret("m9V$2wQe!7bHzR1u", null, "Only from the bastion host."));
-        await vault.CreateItemAsync(bob, Office, infra, ItemKind.Credential, stg01, new ItemMeta("stg-app-01 Administrator", "Administrator", null, "windows, staging"), new ItemSecret("Staging#2026!", null, null));
-        await vault.CreateItemAsync(bob, Office, infra, ItemKind.Credential, null, new ItemMeta("FortiGate admin", "admin", "https://fw.corp.local", "network"), new ItemSecret("F0rt!Gate-Adm1n", null, null));
-        await vault.CreateItemAsync(bob, Office, infra, ItemKind.Secret, null, new ItemMeta("Wildcard TLS key passphrase", null, null, "certificates"), new ItemSecret(null, "*.corp.local private key passphrase: tL9#xW2$kP7!", "Certificate expires 2027-03-31."));
-        var oldNas = await vault.CreateItemAsync(bob, Office, infra, ItemKind.Credential, null, new ItemMeta("Old NAS admin", "admin", "http://nas-old.corp.local", "retired"), new ItemSecret("nas-admin-2019", null, null));
-        await vault.CreateItemAsync(citra, Office, marketing, ItemKind.Credential, wp01, new ItemMeta("Website WordPress admin", "wp-admin", "https://www.example.com/wp-admin", "web"), new ItemSecret("Wp#Adm1n-2026", null, null));
-        var youtube = await vault.CreateItemAsync(citra, Office, marketing, ItemKind.Credential, null, new ItemMeta("YouTube B (shared)", "youtube-b@example.com", "https://youtube.com", "social"), new ItemSecret("YtB-sh4red!", null, "Recovery phone is the marketing team phone."));
-        var instagram = await vault.CreateItemAsync(citra, Office, marketing, ItemKind.Credential, null, new ItemMeta("Instagram brand account", "examplebrand", "https://instagram.com", "social"), new ItemSecret("Insta#2025", null, null));
-        await vault.CreateItemAsync(citra, Office, marketing, ItemKind.Secret, null, new ItemMeta("Meta Ads API token", null, "https://business.facebook.com", "api"), new ItemSecret(null, "EAAG-demo-token-0000000000000000", "Expires every 60 days."));
+        var appAdmin = await vault.CreateItemAsync(bob, Office, infra, ItemKind.Credential, app01, null, new ItemMeta("app-01 local Administrator", "Administrator", null, "windows, prod"), new ItemSecret("Xk7#pQ2!vLm9@Rt4", null, "Rotated quarterly. Break-glass only; normally use your domain account."));
+        await vault.CreateItemAsync(bob, Office, infra, ItemKind.Credential, db01, null, new ItemMeta("db-01 MySQL root", "root", null, "mysql, prod"), new ItemSecret("m9V$2wQe!7bHzR1u", null, "Only from the bastion host."));
+        await vault.CreateItemAsync(bob, Office, infra, ItemKind.Credential, stg01, null, new ItemMeta("stg-app-01 Administrator", "Administrator", null, "windows, staging"), new ItemSecret("Staging#2026!", null, null));
+        await vault.CreateItemAsync(bob, Office, infra, ItemKind.Credential, null, null, new ItemMeta("FortiGate admin", "admin", "https://fw.corp.local", "network"), new ItemSecret("F0rt!Gate-Adm1n", null, null));
+        await vault.CreateItemAsync(bob, Office, infra, ItemKind.Secret, null, null, new ItemMeta("Wildcard TLS key passphrase", null, null, "certificates"), new ItemSecret(null, "*.corp.local private key passphrase: tL9#xW2$kP7!", "Certificate expires 2027-03-31."));
+        var oldNas = await vault.CreateItemAsync(bob, Office, infra, ItemKind.Credential, null, null, new ItemMeta("Old NAS admin", "admin", "http://nas-old.corp.local", "retired"), new ItemSecret("nas-admin-2019", null, null));
+        await vault.CreateItemAsync(citra, Office, marketing, ItemKind.Credential, wp01, null, new ItemMeta("Website WordPress admin", "wp-admin", "https://www.example.com/wp-admin", "web"), new ItemSecret("Wp#Adm1n-2026", null, null));
+        var youtube = await vault.CreateItemAsync(citra, Office, marketing, ItemKind.Credential, null, null, new ItemMeta("YouTube B (shared)", "youtube-b@example.com", "https://youtube.com", "social"), new ItemSecret("YtB-sh4red!", null, "Recovery phone is the marketing team phone."));
+        var instagram = await vault.CreateItemAsync(citra, Office, marketing, ItemKind.Credential, null, null, new ItemMeta("Instagram brand account", "examplebrand", "https://instagram.com", "social"), new ItemSecret("Insta#2025", null, null));
+        await vault.CreateItemAsync(citra, Office, marketing, ItemKind.Secret, null, null, new ItemMeta("Meta Ads API token", null, "https://business.facebook.com", "api"), new ItemSecret(null, "EAAG-demo-token-0000000000000000", "Expires every 60 days."));
         alice = await As("alice");
-        await vault.CreateItemAsync(alice, Office, finance, ItemKind.Credential, null, new ItemMeta("Bank portal (view only)", "corp-viewer", "https://bank.example.com", "bank"), new ItemSecret("B4nk-View!only", null, "Approval tokens are with the CFO."));
+        await vault.CreateItemAsync(alice, Office, finance, ItemKind.Credential, null, null, new ItemMeta("Bank portal (view only)", "corp-viewer", "https://bank.example.com", "bank"), new ItemSecret("B4nk-View!only", null, "Approval tokens are with the CFO."));
 
         // Some everyday activity for the audit log and item history.
         bob = await As("bob");
@@ -164,7 +165,7 @@ internal static class Seed
         await vault.RevealAsync(dewi, Remote, youtube, Code(), "copy", "password", null);
         citra = await As("citra");
         var ig = await vault.GetItemAsync(citra, instagram);
-        await vault.UpdateItemAsync(citra, Office, instagram, ig.Version, null, ig.Meta, new SecretPatch("Insta#2026-rotated", null, null));
+        await vault.UpdateItemAsync(citra, Office, instagram, ig.Version, null, null, ig.Meta, new SecretPatch("Insta#2026-rotated", null, null));
         await vault.SetItemDeletedAsync(bob, Office, oldNas, true);
 
         Console.WriteLine($"Seeded 5 users, 3 teams, 5 servers, 11 items (1 deleted) as of {clock.Now:u}.");

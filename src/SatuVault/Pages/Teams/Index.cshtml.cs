@@ -6,7 +6,9 @@ namespace SatuVault.Pages.Teams;
 
 public sealed class IndexModel(VaultService vault, Data.Teams teams, Users users) : AppPageModel
 {
-    public List<Team> List { get; private set; } = [];
+    [BindProperty(SupportsGet = true, Name = "p")] public int P { get; set; } = 1;
+
+    public PagedList<Team> List { get; private set; } = Paging.Of<Team>([], 1);
     public Dictionary<string, int> MemberCounts { get; private set; } = [];
 
     [BindProperty] public string NewName { get; set; } = "";
@@ -14,8 +16,8 @@ public sealed class IndexModel(VaultService vault, Data.Teams teams, Users users
 
     public async Task OnGetAsync()
     {
-        List = await teams.ListAsync(Me.VisibleTeamIds);
-        foreach (var t in List) MemberCounts[t.Id] = (await teams.MembersAsync(t.Id)).Count;
+        List = Paging.Of(await teams.ListAsync(Me.VisibleTeamIds), P);
+        foreach (var t in List.Items) MemberCounts[t.Id] = (await teams.MembersAsync(t.Id)).Count;
         if (string.IsNullOrEmpty(ManagerEmail)) ManagerEmail = Me.User.Email;
     }
 
