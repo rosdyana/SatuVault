@@ -40,20 +40,20 @@
 @if (Model.Results.Total == 0)
 {
     <div class="empty">
-        @Html.Icon(filtered ? "magnifying-glass" : "hard-drives", "xl")
+        @Html.Icon(filtered ? "magnifying-glass" : "database", "xl")
         @if (filtered)
         {
-            <h3>No matches</h3>
+            <h2>No matches</h2>
             <p>No database@(string.IsNullOrWhiteSpace(Model.Q) ? "" : $" matches “{Model.Q}”") in the selected teams.</p>
         }
         else if (Model.Deleted)
         {
-            <h3>No deleted databases</h3>
+            <h2>No deleted databases</h2>
             <p>Deleted databases show up here so a manager can restore them.</p>
         }
         else
         {
-            <h3>No databases yet</h3>
+            <h2>No databases yet</h2>
             <p>Record each database instance once, with its engine, host and environment, so everyone knows where it lives.</p>
             @if (canAdd) { <p><a class="button" href="~/Databases/Edit">@Html.Icon("plus")Add the first database</a></p> }
         }
@@ -72,7 +72,7 @@ else
                 <td>@DbEngines.Label(d.Info.Engine)</td>
                 <td class="hide-sm nowrap">@if (DbEngines.Endpoint(d.Info) is { } endpoint) { <code>@endpoint</code> }</td>
                 <td class="hide-sm">@if (d.Info.Environment is { } env) { <span class="badge @(env.Equals("Production", StringComparison.OrdinalIgnoreCase) ? "accent" : "")">@env</span> }</td>
-                <td class="hide-sm">@if (d.ServerId is not null && Model.ServersById.GetValueOrDefault(d.ServerId) is { } srv) { <a href="~/Servers/Details?id=@srv.Id">@srv.Info.Hostname</a> }</td>
+                <td class="hide-sm">@if (d.ServerId is not null && Model.ServersById.GetValueOrDefault(d.ServerId) is { } srv) { <a class="nowrap" href="~/Servers/Details?id=@srv.Id">@srv.Info.Hostname</a> }</td>
                 <td class="hide-sm">@Model.TeamsById.GetValueOrDefault(d.TeamId)?.Name</td>
             </tr>
         }

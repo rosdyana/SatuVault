@@ -43,17 +43,17 @@
         @Html.Icon(filtered ? "magnifying-glass" : "key", "xl")
         @if (filtered)
         {
-            <h3>No matches</h3>
+            <h2>No matches</h2>
             <p>Nothing@(string.IsNullOrWhiteSpace(Model.Q) ? "" : $" matches “{Model.Q}”") in the selected teams. Try another word or team.</p>
         }
         else if (Model.Deleted)
         {
-            <h3>No deleted items</h3>
+            <h2>No deleted items</h2>
             <p>Deleted credentials and secrets show up here so a manager can restore them.</p>
         }
         else
         {
-            <h3>No credentials yet</h3>
+            <h2>No credentials yet</h2>
             <p>Store shared logins, API keys and recovery codes here instead of spreadsheets and notes.</p>
             @if (canAdd) { <p><a class="button" href="~/Items/Edit">@Html.Icon("plus")Add the first one</a></p> }
         }
@@ -74,7 +74,7 @@ else
                     @if (i.Meta.Tags is { } tags) { <div class="sub">@tags</div> }
                 </td>
                 <td>@i.Meta.Username</td>
-                <td class="hide-sm">@if (i.ServerId is { } sid && Model.ServersById.TryGetValue(sid, out var s)) { <a href="~/Servers/Details?id=@s.Id">@s.Info.Hostname</a> }</td>
+                <td class="hide-sm">@if (i.ServerId is { } sid && Model.ServersById.TryGetValue(sid, out var s)) { <a class="nowrap" href="~/Servers/Details?id=@s.Id">@s.Info.Hostname</a> }</td>
                 <td class="hide-sm">@Model.TeamsById.GetValueOrDefault(i.TeamId)?.Name</td>
                 <td class="hide-sm nowrap">@Html.When(i.UpdatedAt)<div class="sub">@Fmt.User(Model.UsersById, i.UpdatedBy)</div></td>
             </tr>

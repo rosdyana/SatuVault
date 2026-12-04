@@ -92,6 +92,14 @@
     }
   }
 
+  // Screen readers hear the outcome through one polite live region; cleared first so a repeat is announced again.
+  const liveStatus = document.getElementById('live-status');
+  function announce(text) {
+    if (!liveStatus) return;
+    liveStatus.textContent = '';
+    setTimeout(() => { liveStatus.textContent = text; }, 50);
+  }
+
   // Swap the button's label (keeping its icon) for two seconds.
   function flash(button, text, cls) {
     const texts = [];
@@ -100,6 +108,7 @@
     const label = texts.at(-1);
     if (button.dataset.flashing) return;
     button.dataset.flashing = '1';
+    announce(text);
     button.classList.add(cls);
     if (!label) {
       setTimeout(() => { button.classList.remove(cls); delete button.dataset.flashing; }, 2000);

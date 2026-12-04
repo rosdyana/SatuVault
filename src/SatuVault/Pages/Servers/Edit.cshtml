@@ -11,10 +11,11 @@
 </div>
 <form method="post" class="stack panel" autocomplete="off">
     <div asp-validation-summary="ModelOnly"></div>
+    <p class="hint form-hint"><span class="req" aria-hidden="true">*</span> Required</p>
     <input type="hidden" asp-for="Input.Version">
     @if (Model.IsNew)
     {
-        <label>Team
+        <label><span>Team <span class="req" aria-hidden="true">*</span></span>
             <select asp-for="Input.TeamId" required>
                 <option value="">Choose…</option>
                 @foreach (var t in Model.EditableTeams) { <option value="@t.Id">@t.Name</option> }
@@ -22,7 +23,7 @@
         </label>
     }
     <div class="grid2">
-        <label>Hostname <input asp-for="Input.Hostname" required maxlength="255" placeholder="app-01.corp.local"></label>
+        <label><span>Hostname <span class="req" aria-hidden="true">*</span></span><input asp-for="Input.Hostname" required maxlength="255" placeholder="app-01.corp.local"></label>
         <label>IP address <input asp-for="Input.IpAddress" maxlength="45" placeholder="10.0.0.11"></label>
     </div>
     <div class="grid2">

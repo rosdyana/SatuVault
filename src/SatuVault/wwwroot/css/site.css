@@ -20,6 +20,7 @@
   --surface-2: #eef1f6;
   --line: #dde1e8;
   --line-strong: #c4cad5;
+  --field-border: #848d9c;
   --text: #1c2330;
   --muted: #5d6778;
   --accent: #1f5fbf;
@@ -46,6 +47,7 @@
     --surface-2: #272727;
     --line: #313131;
     --line-strong: #444444;
+    --field-border: #707070;
     --text: #ececec;
     --muted: #a3a3a3;
     --accent: #7aa2e3;
@@ -145,6 +147,7 @@ main:focus { outline: none; }
 .small { font-size: 12px; line-height: 16px; }
 .hint { font-size: 14px; line-height: 20px; color: var(--muted); max-width: 65ch; }
 .nowrap { white-space: nowrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .pre-wrap { white-space: pre-wrap; }
 .narrow { max-width: 440px; }
 .grow { flex: 1 1 160px; }
@@ -155,18 +158,22 @@ form.stack { display: grid; gap: 16px; max-width: 720px; }
 form.stack.wide { max-width: none; }
 label { display: grid; gap: 4px; font-size: 14px; line-height: 20px; font-weight: 500; }
 label .muted { font-weight: 400; font-size: 12px; line-height: 16px; }
+.req { color: var(--err); font-weight: 600; }
+.form-hint { margin: 0; font-size: 12px; line-height: 16px; }
 input, select, textarea {
   font: inherit; font-size: 14px; line-height: 20px; color: var(--text); background: var(--surface);
-  border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 12px; width: 100%; min-height: 40px;
+  border: 1px solid var(--field-border); border-radius: 8px; padding: 8px 12px; width: 100%; min-height: 40px;
   transition: border-color 200ms var(--ease), box-shadow 200ms var(--ease);
 }
-input::placeholder, textarea::placeholder { color: var(--muted); opacity: 0.8; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 input:hover, select:hover, textarea:hover { border-color: var(--muted); }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 textarea { min-height: 96px; resize: vertical; }
 textarea[spellcheck="false"], input.mono { font-family: var(--mono); }
 fieldset { border: 1px solid var(--line); border-radius: 12px; padding: 16px 24px 24px; margin: 0; display: grid; gap: 16px; }
 legend { font-size: 14px; font-weight: 600; padding: 0 8px; }
+.panel > fieldset { border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 16px 0 0; }
+.panel > fieldset > legend { padding: 0 8px 0 0; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
 .field-row { display: flex; gap: 8px; }
 .field-row input { flex: 1; }
@@ -238,6 +245,8 @@ th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--li
 th { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted); background: var(--surface-2); white-space: nowrap; }
 tbody tr { transition: background-color 200ms var(--ease); }
 tbody tr:hover { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+.cell-note-sm { display: none; }
+.cell-note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; min-width: 160px; max-width: 320px; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
 tr:last-child td { border-bottom: 0; }
 td code { white-space: nowrap; }
 td .sub { color: var(--muted); font-size: 12px; line-height: 16px; margin-top: 2px; }
@@ -291,7 +300,7 @@ dl.fields dd.pre-wrap { display: block; }
   color: var(--muted); margin-bottom: 16px;
 }
 .empty .icon { color: var(--muted); margin-bottom: 8px; }
-.empty h3 { color: var(--text); margin-bottom: 4px; }
+.empty :is(h1, h2, h3) { font-size: 16px; line-height: 24px; letter-spacing: 0; color: var(--text); margin: 0 0 4px; }
 .empty p { max-width: 48ch; margin: 0 auto 16px; font-size: 14px; line-height: 20px; }
 .empty p:last-child { margin-bottom: 0; }
 
@@ -336,6 +345,7 @@ dialog p { font-size: 14px; line-height: 20px; }
   main { padding: 24px 16px 48px; }
   .page-head { align-items: flex-start; }
   .hide-sm { display: none; }
+  td .cell-note-sm { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
   th, td { padding: 12px; }
   dl.fields { grid-template-columns: 1fr; }
   dl.fields dt { padding-bottom: 4px; }

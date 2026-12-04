@@ -15,7 +15,7 @@
 }
 <div class="page-head">
     <div>
-        <a class="crumb" href="~/Databases">@Html.Icon("hard-drives")Databases</a>
+        <a class="crumb" href="~/Databases">@Html.Icon("database")Databases</a>
         <h1>@info.Name @if (d.DeletedAt is not null) { <span class="badge warn">deleted</span> }</h1>
         <p class="sub">@string.Join(" · ", new[] { Model.Team?.Name, DbEngines.Label(info.Engine), info.Environment }.Where(x => x is not null))</p>
     </div>
