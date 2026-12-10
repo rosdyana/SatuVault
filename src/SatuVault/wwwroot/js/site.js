@@ -68,8 +68,10 @@
     });
   }
 
-  async function reveal(itemId, body) {
-    const res = await fetch(`${base}api/items/${encodeURIComponent(itemId)}/reveal`, {
+  // data-scope="personal" on a button sends the request to the Personal Space endpoint; default is items.
+  async function reveal(itemId, body, scope) {
+    const area = scope === 'personal' ? 'api/personal/' : 'api/items/';
+    const res = await fetch(`${base}${area}${encodeURIComponent(itemId)}/reveal`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': meta('csrf') },
       credentials: 'same-origin',
@@ -151,14 +153,14 @@
     hideTimers.set(out, setInterval(tick, 1000));
   }
 
-  // Reveal or copy one secret field: <button data-secret data-action="reveal|copy" data-item data-field [data-version] [data-target]>
+  // Reveal or copy one secret field: <button data-secret data-action="reveal|copy" data-item data-field [data-version] [data-target] [data-scope="personal"]>
   document.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-secret]');
     if (!btn) return;
     e.preventDefault();
-    const { action, item, field, version, target } = btn.dataset;
+    const { action, item, field, version, target, scope } = btn.dataset;
     const values = await withCode(action === 'copy' ? `Copy ${field}` : `Reveal ${field}`, (code) =>
-      reveal(item, { code, action, field, version: version ? Number(version) : null }));
+      reveal(item, { code, action, field, version: version ? Number(version) : null }, scope));
     if (!values) return;
     const value = values[field] ?? '';
     if (action === 'copy') {
@@ -175,7 +177,7 @@
     const btn = e.target.closest('[data-load-secrets]');
     if (!btn) return;
     e.preventDefault();
-    const values = await withCode('Load current secrets', (code) => reveal(btn.dataset.item, { code, action: 'edit' }));
+    const values = await withCode('Load current secrets', (code) => reveal(btn.dataset.item, { code, action: 'edit' }, btn.dataset.scope));
     if (!values) return;
     const form = btn.closest('form');
     for (const [name, field] of [['Input.Password', 'password'], ['Input.SecretText', 'secret'], ['Input.Notes', 'notes']]) {

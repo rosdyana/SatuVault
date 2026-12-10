@@ -30,6 +30,7 @@ public sealed class AuditModel(AuditLog audit, Users users) : AppPageModel
         ("item.copy", "Copies"),
         ("server.", "Servers"),
         ("database.", "Databases"),
+        ("personal.", "Personal (owner-only; content never shown)"),
         ("team.", "Teams and members"),
         ("auth.", "Sign-in / sign-out"),
         ("totp.", "Authenticator (enroll / failed / locked / reset)"),
@@ -139,6 +140,9 @@ public sealed class AuditModel(AuditLog audit, Users users) : AppPageModel
         ["server.gateway_error"] = "Browser RDP gateway error",
         ["database.create"] = "Added database", ["database.update"] = "Changed database", ["database.delete"] = "Deleted database",
         ["database.restore"] = "Restored database",
+        ["personal.create"] = "Created personal item", ["personal.update"] = "Changed personal item", ["personal.delete"] = "Deleted personal item",
+        ["personal.restore"] = "Restored personal item", ["personal.reveal"] = "Revealed personal item", ["personal.copy"] = "Copied personal item",
+        ["personal.reveal_for_edit"] = "Loaded personal secrets to edit",
         ["team.create"] = "Created team", ["team.rename"] = "Renamed team", ["team.delete"] = "Deleted team",
         ["team.member_set"] = "Added or changed member", ["team.member_remove"] = "Removed member",
         ["admin.grant"] = "Made admin", ["admin.revoke"] = "Removed admin", ["user.disable"] = "Disabled user", ["user.enable"] = "Enabled user",
@@ -153,7 +157,7 @@ public sealed class AuditModel(AuditLog audit, Users users) : AppPageModel
     public static string Tone(string action) => action switch
     {
         "totp.failed" or "totp.locked" or "auth.denied_disabled" or "setup.failed" => "warn",
-        "item.reveal" or "item.copy" or "item.reveal_for_edit" => "accent",
+        "item.reveal" or "item.copy" or "item.reveal_for_edit" or "personal.reveal" or "personal.copy" or "personal.reveal_for_edit" => "accent",
         _ => "",
     };
 

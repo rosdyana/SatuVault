@@ -1,0 +1,81 @@
+@page
+@model SatuVault.Pages.Personal.IndexModel
+@{
+    ViewData["Title"] = Model.Deleted ? "Deleted personal items" : "Personal";
+    var filtered = !string.IsNullOrWhiteSpace(Model.Q) || Model.Kind is not null;
+}
+<div class="page-head">
+    <div>
+        @if (Model.Deleted) { <a class="crumb" href="~/Personal">@Html.Icon("arrow-counter-clockwise")Back to personal</a> }
+        <h1>@ViewData["Title"]</h1>
+        <p class="sub">@(Model.Deleted ? "Only you can restore these." : "Private to you. Admins and team members cannot see these items.")</p>
+    </div>
+    @if (!Model.Deleted)
+    {
+        <a class="button" href="~/Personal/Edit">@Html.Icon("plus")New personal item</a>
+    }
+</div>
+
+<form method="get" class="toolbar" role="search">
+    <label class="search grow-2">@Html.Icon("magnifying-glass")<input name="q" value="@Model.Q" placeholder="Search title, username, URL, tags" aria-label="Search"></label>
+    <select name="kind" aria-label="Kind">
+        <option value="" selected="@(Model.Kind is null)">All kinds</option>
+        <option value="credential" selected="@(Model.Kind == "credential")">Credentials</option>
+        <option value="note" selected="@(Model.Kind == "note")">Secret notes</option>
+    </select>
+    @if (Model.Deleted) { <input type="hidden" name="deleted" value="true"> }
+    <button class="secondary">Filter</button>
+    @if (filtered) { <a class="button ghost" href="~/Personal@(Model.Deleted ? "?deleted=true" : "")">Clear</a> }
+    @if (!Model.Deleted)
+    {
+        <span class="spacer"></span>
+        <a class="button ghost" href="~/Personal?deleted=true">@Html.Icon("trash")Deleted items</a>
+    }
+</form>
+
+@if (Model.Results.Total == 0)
+{
+    <div class="empty">
+        @Html.Icon(filtered ? "magnifying-glass" : "lock-key", "xl")
+        @if (filtered)
+        {
+            <h2>No matches</h2>
+            <p>Nothing@(string.IsNullOrWhiteSpace(Model.Q) ? "" : $" matches “{Model.Q}”"). Try another word or kind.</p>
+        }
+        else if (Model.Deleted)
+        {
+            <h2>No deleted items</h2>
+            <p>Items you delete from your personal space show up here until you restore them.</p>
+        }
+        else
+        {
+            <h2>Nothing here yet</h2>
+            <p>Keep your own logins and secret notes here. Only you can see them.</p>
+            <p><a class="button" href="~/Personal/Edit">@Html.Icon("plus")Add the first one</a></p>
+        }
+    </div>
+}
+else
+{
+    <div class="table-wrap">
+    <table>
+        <thead><tr><th>Title</th><th>Kind</th><th class="hide-sm">Username</th><th class="hide-sm">Updated</th></tr></thead>
+        <tbody>
+        @foreach (var i in Model.Results.Items)
+        {
+            <tr>
+                <td>
+                    <a class="title-link" href="~/Personal/Details?id=@i.Id">@i.Meta.Title</a>
+                    @if (i.Meta.Tags is { } tags) { <div class="sub">@tags</div> }
+                </td>
+                <td>@(i.Kind == PersonalKind.Note ? "Secret note" : "Credential")</td>
+                <td class="hide-sm">@i.Meta.Username</td>
+                <td class="hide-sm nowrap">@Html.When(i.UpdatedAt)</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+    </div>
+    @await Html.PartialAsync("_Pager", Paging.Pager(Model.Results, "p"))
+    <p class="hint">@Model.Results.Total @(Model.Results.Total == 1 ? "item" : "items")</p>
+}

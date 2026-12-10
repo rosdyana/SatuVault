@@ -50,10 +50,10 @@ Apply the schema and the least-privilege grants (the app user can't update or de
 
 ```powershell
 $env:ASPNETCORE_ENVIRONMENT = "Production"
-.\SatuVault.exe migrate --app-user satuvault_app --app-host iis-server-ip
+.\SatuVault.exe migrate --app-user satuvault_app
 ```
 
-The grants are per table and run only when `--app-user` is given. Re-run this command after every upgrade that adds a table: release 002 adds `db_instances`, which the app user can only read and write once the grant has been re-applied.
+Without `--app-host` the command grants every existing host of that user (for example `'satuvault_app'@'10.0.0.5'` and `'satuvault_app'@'10.0.0.6'`). It never creates the account; add `--app-host <ip>` to grant one existing host only. The grants are per table and run only when `--app-user` is given. Re-run this command after every upgrade: release 002 adds `db_instances`, and 003 adds `personal_items` and `personal_item_versions`, which the app user can only read and write once the grant has been re-applied.
 
 Afterwards remove the `Admin` connection string from the file.
 
@@ -183,6 +183,8 @@ The manual mode can be switched off with `SatuVault:Sessions:AllowManualCredenti
 | `IDX20803` in the stdout log (inner error 10054, "forcibly closed") | The server's outbound TLS to `login.microsoftonline.com` is reset. Often only .NET's TLS 1.3 handshake is reset while `curl.exe` and PowerShell work; check with `curl.exe -s -o NUL -w "%{http_code}" https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration`. | Rerun the script with `-ForceTls12` (or set `"Entra": { "ForceTls12": true }` in `appsettings.Production.json`) and recycle the pool. If curl also fails: `-HttpsProxy`, or ask the network team to allow this server to `login.microsoftonline.com:443`. |
 | Need the real error | `web.config` `stdoutLogEnabled` is off by default | Set `stdoutLogEnabled="true"` (or `-EnableStdoutLog`), recycle, read the newest `logs\stdout_*.log`. Turn it off again afterwards; the log can contain sensitive detail. |
 | Changes have no effect, or permissions look right but the app fails | Files were edited in a different copy (for example `D:\iis\satuvault` instead of `D:\apps\satuvault`) | Check the application's physical path: `Get-WebApplication -Site "<site>"`. Point it at `D:\apps\satuvault`, and set folder permissions on that folder. |
+| `migrate` fails with "Timed out waiting for a lock" | Another session holds a lock on the grant tables or an app table, often an open transaction in a database GUI (for example MySQL Workbench) | Run `SHOW PROCESSLIST;` as root, commit or close the transaction, or `KILL <id>` it, then re-run `migrate --app-user satuvault_app`. |
+| `MySQL account '...' does not exist` | The app user has no account on any host, or `--app-host` names a host that does not exist | Create the account first with `CREATE USER`, or pass one of the hosts listed in the error. |
 | `No master key at ...` on startup | `init` was not run, or ran as another account / with another KeyDirectory | Run the `init` step (section 4, or the script) and check `SatuVault:KeyDirectory`. Never delete an existing `master.key`. |
 
 ## Browser RDP (optional)

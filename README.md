@@ -34,6 +34,7 @@ No more spreadsheets and notepad files.
 | 📜 **An audit log you can prove** | Append-only and HMAC-chained with a key the database never holds. Filter, verify the chain, export to CSV. |
 | 🖥️ **Servers, not just passwords** | Hostname, IP, OS, specs, asset ID and environment, with linked credentials and a password-free `.rdp` download. |
 | 🗄️ **Database inventory** | Database instances (engine, host, port, instance, environment) linked to their server, with credentials linked to the database. No connection strings or passwords stored on the instance record. |
+| 🔒 **Personal Space** | Each user keeps private credentials and secret notes that only they can see. Admins cannot see them either. Reveals need an authenticator code, and the audit log never records their content. |
 | 👥 **Teams with real boundaries** | Managers and members per team. Items keep a version history, and deleted items can be restored. |
 | 🪪 **Microsoft Entra ID sign-in** | Company accounts in, an authenticator app (TOTP) enrolled on first sign-in. The first installer becomes admin with a one-time setup token. |
 
@@ -112,7 +113,7 @@ docker run -d --name satu-test-mysql -e MYSQL_ROOT_PASSWORD=test -p 53306:3306 m
 docker exec satu-test-mysql mysql -uroot -ptest -e "CREATE DATABASE satuvault_dev; CREATE USER 'satuvault_app'@'%' IDENTIFIED BY 'dev-app-pass';"
 cd src/SatuVault
 export ASPNETCORE_ENVIRONMENT=Development
-dotnet run -- migrate --app-user satuvault_app
+dotnet run -- migrate --app-user satuvault_app   # grants every existing host of the user; add --app-host to pick one
 SATU_BACKUP_PASSPHRASE='dev-backup-passphrase-1234' dotnet run -- init   # prints the setup token
 dotnet run                                                               # http://localhost:5209
 ```

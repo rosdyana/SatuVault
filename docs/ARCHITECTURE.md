@@ -106,10 +106,14 @@ servers(id, team_id, data_enc, created_*, updated_*, deleted_at)
 db_instances(id, team_id, server_id NULL, data_enc, version, created_*, updated_*, deleted_at)   -- database inventory (002); "databases" is reserved in MySQL
 items(id, team_id, kind, server_id NULL, database_id NULL, meta_enc, secret_enc, version, created_*, updated_*, deleted_at)
 item_versions(item_id, version, meta_enc, secret_enc, changed_at, changed_by)
+personal_items(id, owner_id, kind ENUM('credential','note'), meta_enc, secret_enc, version, created_*, updated_*, deleted_at)   -- Personal Space (003)
+personal_item_versions(item_id, version, meta_enc, secret_enc, changed_at, changed_by)
 audit_events(seq, ts, actor_id, action, target_type, target_id, details_enc, mac)
 audit_head(id = 1, seq, mac)
 settings(name, value)            -- setup token hash, schema version
 ```
+
+**Personal Space** (`personal_items`, `personal_item_versions`) holds each user's private credentials and secret notes. They are protected by access checks and by per-owner AAD: every query filters on `owner_id`, and the associated data binds the owner id, so a row moved to another owner in SQL no longer decrypts. Admins have no bypass and cannot read them through the app. They are still encrypted with the server data key (not a per-user key), so a server operator who holds the key file could technically decrypt them.
 
 ## 8. Deployment (IIS)
 

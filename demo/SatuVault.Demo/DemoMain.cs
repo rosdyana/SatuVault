@@ -85,6 +85,7 @@ internal static class Seed
         var databases = new Databases(db, cipher, clock);
         var audit = new AuditLog(db, cipher, ring, NullLogger<AuditLog>.Instance);
         var vault = new VaultService(db, items, servers, databases, teams, users, audit, new SessionTickets(clock), new DisabledRdpGateway());
+        var personal = new PersonalService(db, new PersonalItems(db, cipher, clock), users, audit);
         var setup = new SetupToken(db, audit, Options.Create(opts));
 
         if (await setup.IsDoneAsync())
@@ -157,6 +158,12 @@ internal static class Seed
         alice = await As("alice");
         await vault.CreateItemAsync(alice, Office, finance, ItemKind.Credential, null, null, new ItemMeta("Bank portal (view only)", "corp-viewer", "https://bank.example.com", "bank"), new ItemSecret("B4nk-View!only", null, "Approval tokens are with the CFO."));
 
+        // Personal Space: private to bob. Alice (the admin) cannot see these in the demo either.
+        await personal.CreateAsync(bob, Office, PersonalKind.Credential, new PersonalMeta("Personal bank login", "bob.personal", "https://bank.example.com", "personal"),
+            new PersonalSecret("P3rs0nal-Bank!", null, "Only I know the security questions."));
+        await personal.CreateAsync(bob, Office, PersonalKind.Note, new PersonalMeta("Home Wi-Fi key", null, null, "personal"),
+            new PersonalSecret(null, "Home Wi-Fi WPA key: home-net-7H3!", null));
+
         // Some everyday activity for the audit log and item history.
         bob = await As("bob");
         await vault.RevealAsync(bob, Office, appAdmin, Code(), "reveal", "password", null);
@@ -168,7 +175,7 @@ internal static class Seed
         await vault.UpdateItemAsync(citra, Office, instagram, ig.Version, null, null, ig.Meta, new SecretPatch("Insta#2026-rotated", null, null));
         await vault.SetItemDeletedAsync(bob, Office, oldNas, true);
 
-        Console.WriteLine($"Seeded 5 users, 3 teams, 5 servers, 11 items (1 deleted) as of {clock.Now:u}.");
+        Console.WriteLine($"Seeded 5 users, 3 teams, 5 servers, 11 items (1 deleted), 2 personal items as of {clock.Now:u}.");
         return 0;
     }
 }

@@ -10,7 +10,7 @@ namespace SatuVault.Cli;
 /// <summary>
 /// Admin commands run from the same executable:
 ///   init           create master key (+ passphrase backup) and the one-time setup token
-///   migrate        apply the schema with ConnectionStrings:Admin, optionally grant the app user
+///   migrate        apply the schema with ConnectionStrings:Admin, optionally grant the app user (--app-host optional; default grants every existing host of the user)
 ///   backup-key     write another passphrase backup of the master key
 ///   restore-key    rebuild master.key on this machine from a backup
 ///   verify-audit   check the audit chain
@@ -33,7 +33,7 @@ public static class Commands
             switch (args[0])
             {
                 case "init": return Init(opts, Arg("--protection"), Arg("--backup") ?? Path.Combine(opts.KeyDirectory, "master-key-backup.json"), env);
-                case "migrate": return await Migrate(config, Arg("--app-user"), Arg("--app-host") ?? "%");
+                case "migrate": return await Migrate(config, Arg("--app-user"), Arg("--app-host"));
                 case "backup-key": return Backup(opts, Arg("--out") ?? throw new ArgumentException("--out <file> is required"));
                 case "restore-key": return Restore(opts, Arg("--in") ?? throw new ArgumentException("--in <file> is required"), Arg("--protection"), env);
                 case "verify-audit": return await VerifyAudit(config, opts);
@@ -111,15 +111,15 @@ public static class Commands
         return 0;
     }
 
-    private static async Task<int> Migrate(IConfiguration config, string? appUser, string appHost)
+    private static async Task<int> Migrate(IConfiguration config, string? appUser, string? appHost)
     {
         var admin = config.GetConnectionString("Admin") ?? throw new InvalidOperationException("ConnectionStrings:Admin is not set");
         var applied = await Migrator.MigrateAsync(admin);
         Console.WriteLine(applied.Count == 0 ? "Schema is up to date" : $"Applied: {string.Join(", ", applied)}");
         if (appUser is not null)
         {
-            await Migrator.GrantAppUserAsync(admin, appUser, appHost);
-            Console.WriteLine($"Granted '{appUser}'@'{appHost}' DML on app tables, SELECT/INSERT only on audit_events");
+            foreach (var host in await Migrator.GrantAppUserAsync(admin, appUser, appHost))
+                Console.WriteLine($"Granted '{appUser}'@'{host}' DML on app tables, SELECT/INSERT only on audit_events");
         }
         return 0;
     }

@@ -45,6 +45,7 @@ services.AddSingleton<Teams>();
 services.AddSingleton<Items>();
 services.AddSingleton<Servers>();
 services.AddSingleton<Databases>();
+services.AddSingleton<PersonalItems>();
 services.AddSingleton<AuditLog>();
 services.AddSingleton<SetupToken>();
 services.AddSingleton<SessionTickets>();
@@ -55,6 +56,7 @@ services.AddHttpClient<IRdpGateway, RdpGateway>().ConfigureHttpClient(c => c.Tim
     // VaultService (a singleton) holds this client, so recycle connections to pick up DNS changes.
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5), UseProxy = false }); // gateway is on loopback; never via HTTPS_PROXY
 services.AddSingleton<VaultService>();
+services.AddSingleton<PersonalService>();
 services.AddSingleton<SshBridge>();
 services.AddSingleton<RdpRelay>();
 
@@ -191,6 +193,27 @@ app.MapPost("/api/items/{id}/reveal", async (string id, RevealRequest body, Http
     try
     {
         var r = await vault.RevealAsync(ctx.RequireAppUser(), ctx.RequestInfo(), id, body.Code ?? "", body.Action ?? "reveal", body.Field, body.Version);
+        return r.Status switch
+        {
+            RevealStatus.Ok => Results.Ok(new { values = r.Values }),
+            RevealStatus.Locked => Results.Json(new { error = $"Too many wrong codes. Locked until {r.LockedUntil:HH:mm} UTC." }, statusCode: 423),
+            RevealStatus.NotEnrolled => Results.Json(new { error = "Set up your authenticator first." }, statusCode: 403),
+            _ => Results.Json(new { error = $"Wrong or already used code. {r.FailuresLeft} attempt(s) left." }, statusCode: 400),
+        };
+    }
+    catch (AppException e)
+    {
+        return Results.Json(new { error = e.Message }, statusCode: e.Status);
+    }
+}).DisableAntiforgery(); // validated explicitly above (header token)
+
+// Personal Space reveal / copy / load-for-edit. Owner only (other users and admins get 404). Same contract as items.
+app.MapPost("/api/personal/{id}/reveal", async (string id, RevealRequest body, HttpContext ctx, PersonalService personal, IAntiforgery af) =>
+{
+    await af.ValidateRequestAsync(ctx);
+    try
+    {
+        var r = await personal.RevealAsync(ctx.RequireAppUser(), ctx.RequestInfo(), id, body.Code ?? "", body.Action ?? "reveal", body.Field, body.Version);
         return r.Status switch
         {
             RevealStatus.Ok => Results.Ok(new { values = r.Values }),

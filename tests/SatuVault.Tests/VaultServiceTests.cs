@@ -137,7 +137,7 @@ public class VaultServiceTests : IAsyncLifetime
         var id = await YouTubeAsync();
         await _env.Vault.CreateServerAsync(_bob, Env.Req, _teamId, new ServerInfo("app-01.corp.local", "10.0.0.11", "Windows Server 2022", AssetId: "AST-0042"));
         await using var root = await _env.Db.RootAsync();
-        foreach (var table in new[] { "users", "teams", "items", "item_versions", "servers", "audit_events" })
+        foreach (var table in new[] { "users", "teams", "items", "item_versions", "servers", "audit_events", "personal_items", "personal_item_versions" })
         {
             var rows = await root.QueryAsync($"SELECT * FROM {table}");
             foreach (IDictionary<string, object?> row in rows)
