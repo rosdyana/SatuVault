@@ -48,7 +48,8 @@ public static class HttpContextExtensions
 /// </summary>
 public sealed class AppUserMiddleware(RequestDelegate next)
 {
-    private static readonly string[] OpenWithoutEnrollment = ["/Enroll", "/Account/SignOut", "/Error", "/css/", "/js/"];
+    // /s/ and /api/s/ are the anonymous share recipient page and its open endpoint.
+    private static readonly string[] OpenWithoutEnrollment = ["/Enroll", "/Account/SignOut", "/Error", "/css/", "/js/", "/s/", "/api/s/"];
 
     public async Task InvokeAsync(HttpContext ctx, Users users, Teams teams)
     {
@@ -107,7 +108,9 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
         });
         h.XContentTypeOptions = "nosniff";
         h.XFrameOptions = "DENY";
-        h["Referrer-Policy"] = "same-origin";
+        // A share's URL carries the key in the fragment; the browser must not pass the page URL on to anything.
+        var share = ctx.Request.Path.StartsWithSegments("/s") || ctx.Request.Path.StartsWithSegments("/api/s");
+        h["Referrer-Policy"] = share ? "no-referrer" : "same-origin";
         h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
         if (!ctx.Request.Path.StartsWithSegments("/css") && !ctx.Request.Path.StartsWithSegments("/js") && !ctx.Request.Path.StartsWithSegments("/lib"))
             h.CacheControl = "no-store";

@@ -4,7 +4,7 @@
     ViewData["Title"] = Model.Deleted ? "Deleted items" : "Credentials and secrets";
     var me = HttpContext.RequireAppUser();
     var canAdd = !Model.Deleted && me.VisibleTeamIds.Count > 0;
-    var filtered = !string.IsNullOrWhiteSpace(Model.Q) || Model.Team is not null;
+    var filtered = !string.IsNullOrWhiteSpace(Model.Q) || Model.Team is not null || Model.DueOnly;
 }
 <div class="page-head">
     <div>
@@ -28,11 +28,16 @@
         }
     </select>
     @if (Model.Deleted) { <input type="hidden" name="deleted" value="true"> }
+    @if (Model.DueOnly) { <input type="hidden" name="rotation" value="due"> }
     <button class="secondary">Filter</button>
     @if (filtered) { <a class="button ghost" href="~/Items@(Model.Deleted ? "?deleted=true" : "")">Clear</a> }
-    @if (!Model.Deleted && (me.IsAdmin || me.Roles.Values.Contains(TeamRole.Manager)))
+    @if (!Model.Deleted)
     {
         <span class="spacer"></span>
+        <a class="button ghost" href="~/Items?rotation=due">@Html.Icon("clock-counter-clockwise")Due for change</a>
+    }
+    @if (!Model.Deleted && (me.IsAdmin || me.Roles.Values.Contains(TeamRole.Manager)))
+    {
         <a class="button ghost" href="~/Items?deleted=true">@Html.Icon("trash")Deleted items</a>
     }
 </form>
@@ -63,7 +68,7 @@ else
 {
     <div class="table-wrap">
     <table>
-        <thead><tr><th>Title</th><th>Username</th><th class="hide-sm">Server</th><th class="hide-sm">Team</th><th class="hide-sm">Updated</th></tr></thead>
+        <thead><tr><th>Title</th><th>Username</th><th>Rotation</th><th class="hide-sm">Server</th><th class="hide-sm">Team</th><th class="hide-sm">Updated</th></tr></thead>
         <tbody>
         @foreach (var i in Model.Results.Items)
         {
@@ -74,6 +79,20 @@ else
                     @if (i.Meta.Tags is { } tags) { <div class="sub">@tags</div> }
                 </td>
                 <td>@i.Meta.Username</td>
+                <td class="nowrap">
+                    @switch (Model.StateOf(i))
+                    {
+                        case RotationState.Overdue:
+                            <span class="badge warn">Overdue</span>
+                            break;
+                        case RotationState.DueSoon:
+                            <span class="badge">Due soon</span>
+                            break;
+                        case RotationState.Ok:
+                            <span class="badge">Every @i.RotateDays days</span>
+                            break;
+                    }
+                </td>
                 <td class="hide-sm">@if (i.ServerId is { } sid && Model.ServersById.TryGetValue(sid, out var s)) { <a class="nowrap" href="~/Servers/Details?id=@s.Id">@s.Info.Hostname</a> }</td>
                 <td class="hide-sm">@Model.TeamsById.GetValueOrDefault(i.TeamId)?.Name</td>
                 <td class="hide-sm nowrap">@Html.When(i.UpdatedAt)<div class="sub">@Fmt.User(Model.UsersById, i.UpdatedBy)</div></td>

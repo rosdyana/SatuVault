@@ -33,7 +33,9 @@ public sealed record Item(
     string CreatedBy,
     DateTime UpdatedAt,
     string UpdatedBy,
-    DateTime? DeletedAt);
+    DateTime? DeletedAt,
+    int? RotateDays = null,
+    DateTime SecretChangedAt = default);
 
 public sealed record ItemVersion(int Version, ItemMeta Meta, DateTime ChangedAt, string ChangedBy);
 
@@ -61,16 +63,19 @@ public sealed class Items(Db db, FieldCipher cipher, TimeProvider clock)
         public DateTime UpdatedAt { get; set; }
         public string UpdatedBy { get; set; } = "";
         public DateTime? DeletedAt { get; set; }
+        public int? RotateDays { get; set; }
+        public DateTime SecretChangedAt { get; set; }
     }
 
     private const string Columns = """
         id AS Id, team_id AS TeamId, kind AS Kind, server_id AS ServerId, database_id AS DatabaseId, meta_enc AS MetaEnc, version AS Version,
-        created_at AS CreatedAt, created_by AS CreatedBy, updated_at AS UpdatedAt, updated_by AS UpdatedBy, deleted_at AS DeletedAt
+        created_at AS CreatedAt, created_by AS CreatedBy, updated_at AS UpdatedAt, updated_by AS UpdatedBy, deleted_at AS DeletedAt,
+        rotate_days AS RotateDays, secret_changed_at AS SecretChangedAt
         """;
 
     private Item Map(Row r) => new(r.Id, r.TeamId, r.Kind == "secret" ? ItemKind.Secret : ItemKind.Credential, r.ServerId, r.DatabaseId,
         cipher.DecryptJson<ItemMeta>(r.MetaEnc, MetaAad(r.Id, r.Version)), r.Version,
-        r.CreatedAt, r.CreatedBy, r.UpdatedAt, r.UpdatedBy, r.DeletedAt);
+        r.CreatedAt, r.CreatedBy, r.UpdatedAt, r.UpdatedBy, r.DeletedAt, r.RotateDays, r.SecretChangedAt);
 
     private static string KindText(ItemKind k) => k == ItemKind.Secret ? "secret" : "credential";
 
@@ -109,16 +114,16 @@ public sealed class Items(Db db, FieldCipher cipher, TimeProvider clock)
         return old is null ? null : cipher.DecryptJson<ItemSecret>(old, SecretAad(id, version.Value));
     }
 
-    public async Task<string> CreateAsync(MySqlConnection c, MySqlTransaction tx, string teamId, ItemKind kind, string? serverId, string? databaseId, ItemMeta meta, ItemSecret secret, string by)
+    public async Task<string> CreateAsync(MySqlConnection c, MySqlTransaction tx, string teamId, ItemKind kind, string? serverId, string? databaseId, ItemMeta meta, ItemSecret secret, string by, int? rotateDays = null)
     {
         var id = Guid.NewGuid().ToString();
         var now = clock.GetUtcNow().UtcDateTime;
         await c.ExecuteAsync("""
-            INSERT INTO items (id, team_id, kind, server_id, database_id, meta_enc, secret_enc, version, created_at, created_by, updated_at, updated_by)
-            VALUES (@id, @teamId, @kind, @serverId, @databaseId, @meta, @secret, 1, @now, @by, @now, @by)
+            INSERT INTO items (id, team_id, kind, server_id, database_id, meta_enc, secret_enc, version, rotate_days, secret_changed_at, created_at, created_by, updated_at, updated_by)
+            VALUES (@id, @teamId, @kind, @serverId, @databaseId, @meta, @secret, 1, @rotateDays, @now, @now, @by, @now, @by)
             """, new
         {
-            id, teamId, kind = KindText(kind), serverId, databaseId,
+            id, teamId, kind = KindText(kind), serverId, databaseId, rotateDays,
             meta = cipher.EncryptJson(meta, MetaAad(id, 1)),
             secret = cipher.EncryptJson(secret, SecretAad(id, 1)),
             now, by,
@@ -128,9 +133,10 @@ public sealed class Items(Db db, FieldCipher cipher, TimeProvider clock)
 
     /// <summary>
     /// Saves a new version. <paramref name="secret"/> null keeps the current secret.
-    /// The previous version is kept in item_versions.
+    /// The previous version is kept in item_versions. secret_changed_at moves only when <paramref name="secretChanged"/>.
     /// </summary>
-    public async Task<int> UpdateAsync(MySqlConnection c, MySqlTransaction tx, string id, int expectedVersion, string? serverId, string? databaseId, ItemMeta meta, ItemSecret? secret, string by)
+    public async Task<int> UpdateAsync(MySqlConnection c, MySqlTransaction tx, string id, int expectedVersion, string? serverId, string? databaseId, ItemMeta meta, ItemSecret? secret, string by,
+        int? rotateDays, bool secretChanged)
     {
         var cur = await c.QuerySingleOrDefaultAsync<(byte[] Meta, byte[] Secret, int Version, DateTime UpdatedAt, string UpdatedBy)?>(
             "SELECT meta_enc, secret_enc, version, updated_at, updated_by FROM items WHERE id = @id AND deleted_at IS NULL FOR UPDATE",
@@ -144,17 +150,36 @@ public sealed class Items(Db db, FieldCipher cipher, TimeProvider clock)
 
         var next = v + 1;
         secret ??= cipher.DecryptJson<ItemSecret>(cur.Value.Secret, SecretAad(id, v));
+        var now = clock.GetUtcNow().UtcDateTime;
         await c.ExecuteAsync("""
             UPDATE items SET server_id = @serverId, database_id = @databaseId, meta_enc = @meta, secret_enc = @secret, version = @next,
+                   rotate_days = @rotateDays,
+                   secret_changed_at = CASE WHEN @secretChanged THEN @now ELSE secret_changed_at END,
                    updated_at = @now, updated_by = @by
             WHERE id = @id
             """, new
         {
-            id, serverId, databaseId, next, by, now = clock.GetUtcNow().UtcDateTime,
+            id, serverId, databaseId, next, by, now, rotateDays, secretChanged,
             meta = cipher.EncryptJson(meta, MetaAad(id, next)),
             secret = cipher.EncryptJson(secret, SecretAad(id, next)),
         }, tx);
         return next;
+    }
+
+    /// <summary>
+    /// Live credentials (in the given teams) whose password is due within the cut-off, overdue included.
+    /// SQL only: nothing is decrypted, so it is cheap enough for every page's navigation badge.
+    /// </summary>
+    public async Task<int> CountRotationDueAsync(IEnumerable<string> teamIds, DateTime soonCutoff)
+    {
+        var ids = teamIds.ToArray();
+        if (ids.Length == 0) return 0;
+        await using var c = await db.OpenAsync();
+        return await c.ExecuteScalarAsync<int>("""
+            SELECT COUNT(*) FROM items
+            WHERE team_id IN @ids AND deleted_at IS NULL AND rotate_days IS NOT NULL
+              AND secret_changed_at + INTERVAL rotate_days DAY <= @soonCutoff
+            """, new { ids, soonCutoff });
     }
 
     public async Task<bool> SetDeletedAsync(MySqlConnection c, MySqlTransaction tx, string id, bool deleted, string by) =>

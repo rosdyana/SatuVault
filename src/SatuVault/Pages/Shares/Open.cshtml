@@ -1,0 +1,32 @@
+@page "/s/{id}"
+@model SatuVault.Pages.Shares.OpenModel
+@{
+    ViewData["Title"] = "Shared secret";
+}
+<div class="center-card" id="share-open" data-share-id="@Model.Id">
+    <h1>Someone shared a secret with you</h1>
+    <p class="sub">It can be viewed once. After you reveal it, this link stops working.</p>
+
+    <p class="note err" id="share-error" role="alert" hidden></p>
+
+    <div id="share-start" class="stack">
+        <p>Press Reveal when you are ready. Your browser decrypts the secret with the key in this link. The key never reaches SatuVault.</p>
+        <div class="form-actions">
+            <button type="button" id="share-reveal">Reveal once</button>
+        </div>
+    </div>
+
+    <div id="share-output" class="stack" hidden>
+        <label>Secret
+            <textarea id="share-plain" readonly spellcheck="false" rows="6"></textarea>
+        </label>
+        <div class="form-actions">
+            <button type="button" class="secondary" id="share-plain-copy" data-copy-text="">Copy</button>
+        </div>
+        <p class="note info">This secret has been deleted from the server.</p>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="~/js/share-open.js" asp-append-version="true"></script>
+}

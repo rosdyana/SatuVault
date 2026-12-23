@@ -99,6 +99,8 @@ public sealed class Env : IAsyncDisposable
     public Databases Databases { get; }
     public PersonalItems PersonalItems { get; }
     public PersonalService Personal { get; }
+    public Shares Shares { get; }
+    public ShareService ShareService { get; }
     public AuditLog Audit { get; }
     public SessionTickets Tickets { get; }
     public StubRdpGateway Gateway { get; } = new();
@@ -119,6 +121,8 @@ public sealed class Env : IAsyncDisposable
         PersonalItems = new PersonalItems(db, Cipher, Clock);
         Audit = new AuditLog(db, Cipher, Keys, NullLogger<AuditLog>.Instance);
         Personal = new PersonalService(db, PersonalItems, Users, Audit);
+        Shares = new Shares(db);
+        ShareService = new ShareService(db, Shares, Cipher, Audit, Clock);
         Tickets = new SessionTickets(Clock);
         Vault = new VaultService(db, Items, Servers, Databases, Teams, Users, Audit, Tickets, Gateway);
     }

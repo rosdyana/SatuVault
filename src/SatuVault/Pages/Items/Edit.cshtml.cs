@@ -22,6 +22,8 @@ public sealed class EditModel(VaultService vault, Data.Servers servers, Data.Dat
         /// <summary>Set by the page script after "Load current secrets": the fields then replace everything.</summary>
         public bool SecretLoaded { get; set; }
         public int Version { get; set; }
+        /// <summary>Change the password every N days. Null: never.</summary>
+        public int? RotateDays { get; set; }
     }
 
     [BindProperty] public InputModel Input { get; set; } = new();
@@ -50,6 +52,7 @@ public sealed class EditModel(VaultService vault, Data.Servers servers, Data.Dat
             {
                 TeamId = item.TeamId, Kind = item.Kind, Title = item.Meta.Title, Username = item.Meta.Username,
                 Url = item.Meta.Url, Tags = item.Meta.Tags, ServerId = item.ServerId, DatabaseId = item.DatabaseId, Version = item.Version,
+                RotateDays = item.RotateDays,
             };
         }
         else
@@ -80,14 +83,14 @@ public sealed class EditModel(VaultService vault, Data.Servers servers, Data.Dat
         {
             if (string.IsNullOrEmpty(Input.TeamId)) throw new InvalidInputException("Choose a team");
             var secret = new ItemSecret(N(Input.Password), N(Input.SecretText), N(Input.Notes));
-            var id = await vault.CreateItemAsync(Me, Req, Input.TeamId, Input.Kind, serverId, databaseId, meta, secret);
+            var id = await vault.CreateItemAsync(Me, Req, Input.TeamId, Input.Kind, serverId, databaseId, meta, secret, Input.RotateDays);
             Flash = "Item saved.";
             return RedirectToPage("Details", new { id });
         }
         var existing = await vault.GetItemAsync(Me, Id!);
         Input.TeamId = existing.TeamId;
         await vault.UpdateItemAsync(Me, Req, Id!, Input.Version, serverId, databaseId, meta,
-            new SecretPatch(Input.Password, Input.SecretText, Input.Notes, Input.SecretLoaded));
+            new SecretPatch(Input.Password, Input.SecretText, Input.Notes, Input.SecretLoaded), Input.RotateDays);
         Flash = "Item saved.";
         return RedirectToPage("Details", new { id = Id });
     }, async () =>

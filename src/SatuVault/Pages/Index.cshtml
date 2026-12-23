@@ -74,4 +74,34 @@ else
         </section>
     </div>
 }
+<section class="panel">
+    <h2>Due for password change</h2>
+    @if (Model.Due.Count == 0)
+    {
+        <p class="hint">Nothing is due. Credentials with a rotation schedule show up here 14 days before they are due.</p>
+    }
+    else
+    {
+        <ul class="list">
+            @foreach (var r in Model.Due)
+            {
+                <li>
+                    <span>
+                        <a class="title-link" href="@Url.Content("~" + r.Href)">@r.Title</a>
+                        <span class="meta"><br>@r.Where · due @Fmt.Date(r.DueAt)</span>
+                    </span>
+                    @if (r.State == RotationState.Overdue)
+                    {
+                        <span class="badge warn">Overdue by @Rotation.DaysOverdue(r.DueAt, Model.Now) days</span>
+                    }
+                    else
+                    {
+                        <span class="badge">Due in @Rotation.DaysUntilDue(r.DueAt, Model.Now) days</span>
+                    }
+                </li>
+            }
+        </ul>
+        <p class="hint"><a href="~/Items?rotation=due">All credentials due</a>@(Model.DueTotal > Model.Due.Count ? $" ({Model.DueTotal} in total)" : "") · <a href="~/Personal?rotation=due">Personal items due</a></p>
+    }
+</section>
 <p class="hint">@Html.Icon("lock-key") Revealing or copying a password always asks for a code from your authenticator app, and every access is logged.</p>

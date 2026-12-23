@@ -20,6 +20,8 @@ public sealed class EditModel(PersonalService personal) : AppPageModel
         /// <summary>Set by the page script after "Load current secrets": the fields then replace everything.</summary>
         public bool SecretLoaded { get; set; }
         public int Version { get; set; }
+        /// <summary>Change the password every N days (credentials only). Null: never.</summary>
+        public int? RotateDays { get; set; }
     }
 
     [BindProperty] public InputModel Input { get; set; } = new();
@@ -37,7 +39,7 @@ public sealed class EditModel(PersonalService personal) : AppPageModel
             Input = new InputModel
             {
                 Kind = item.Kind, Title = item.Meta.Title, Username = item.Meta.Username,
-                Url = item.Meta.Url, Tags = item.Meta.Tags, Version = item.Version,
+                Url = item.Meta.Url, Tags = item.Meta.Tags, Version = item.Version, RotateDays = item.RotateDays,
             };
         }
         else if (string.Equals(kind, "note", StringComparison.OrdinalIgnoreCase))
@@ -53,7 +55,7 @@ public sealed class EditModel(PersonalService personal) : AppPageModel
         if (IsNew)
         {
             var secret = new PersonalSecret(N(Input.Password), N(Input.SecretText), N(Input.Notes));
-            var id = await personal.CreateAsync(Me, Req, Input.Kind, meta, secret);
+            var id = await personal.CreateAsync(Me, Req, Input.Kind, meta, secret, Input.RotateDays);
             Flash = "Item saved.";
             return RedirectToPage("Details", new { id });
         }
@@ -61,7 +63,7 @@ public sealed class EditModel(PersonalService personal) : AppPageModel
         var existing = await personal.GetAsync(Me, Id!);
         Input.Kind = existing.Kind;
         await personal.UpdateAsync(Me, Req, Id!, Input.Version, meta,
-            new SatuVault.Services.SecretPatch(N(Input.Password), N(Input.SecretText), N(Input.Notes), Input.SecretLoaded));
+            new SatuVault.Services.SecretPatch(N(Input.Password), N(Input.SecretText), N(Input.Notes), Input.SecretLoaded), Input.RotateDays);
         Flash = "Item saved.";
         return RedirectToPage("Details", new { id = Id });
     }, async () =>

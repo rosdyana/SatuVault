@@ -1,0 +1,69 @@
+@page
+@model SatuVault.Pages.Shares.IndexModel
+@using SatuVault.Services
+@{
+    ViewData["Title"] = "One-time shares";
+}
+<div class="page-head">
+    <div>
+        <a class="crumb" href="~/Tools">@Html.Icon("shield-check")Tools</a>
+        <h1>One-time shares</h1>
+        <p class="sub">Each link opens once. Anyone with the link can open it, so share it only with the person you mean.</p>
+    </div>
+    <a class="button" href="~/Shares/New">@Html.Icon("plus")New one-time link</a>
+</div>
+
+@if (Model.Results.Total == 0)
+{
+    <div class="empty">
+        @Html.Icon("lock-key", "xl")
+        <h2>No links yet</h2>
+        <p>Create a link to send a secret to someone outside SatuVault. The secret is encrypted in your browser.</p>
+        <p><a class="button" href="~/Shares/New">@Html.Icon("plus")Create a link</a></p>
+    </div>
+}
+else
+{
+    <div class="table-wrap">
+    <table>
+        <thead><tr><th>Label</th><th>Created</th><th class="hide-sm">Expires</th><th>Status</th><th class="actions-cell"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+        @foreach (var s in Model.Results.Items)
+        {
+            <tr>
+                <td>@(s.Label ?? "No label")</td>
+                <td class="nowrap">@Html.When(s.CreatedAt)</td>
+                <td class="hide-sm nowrap">@Html.When(s.ExpiresAt, exact: true)</td>
+                <td>
+                    @switch (s.Status)
+                    {
+                        case ShareStatus.Waiting:
+                            <span class="badge accent">Waiting to be opened</span>
+                            break;
+                        case ShareStatus.Opened:
+                            <span class="badge">Opened at @Fmt.Time(s.OpenedAt)</span>
+                            break;
+                        case ShareStatus.Expired:
+                            <span class="badge">Expired</span>
+                            break;
+                        case ShareStatus.Revoked:
+                            <span class="badge">Revoked</span>
+                            break;
+                    }
+                </td>
+                <td class="actions-cell">
+                    @if (s.Status == ShareStatus.Waiting)
+                    {
+                        <form method="post" asp-page-handler="Revoke" asp-route-id="@s.Id" data-confirm="Revoke this link?" data-confirm-detail="Nobody will be able to open it after this.">
+                            <button class="small danger">@Html.Icon("trash")Revoke</button>
+                        </form>
+                    }
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+    </div>
+    @await Html.PartialAsync("_Pager", Paging.Pager(Model.Results, "p"))
+    <p class="hint">@Model.Results.Total @(Model.Results.Total == 1 ? "link" : "links"). The secret itself is never kept in readable form, so only the status is shown here.</p>
+}

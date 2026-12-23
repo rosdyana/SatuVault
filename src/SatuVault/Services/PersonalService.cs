@@ -42,29 +42,48 @@ public sealed class PersonalService(Db db, PersonalItems items, Users users, Aud
         return clean;
     }
 
-    public async Task<string> CreateAsync(AppUser u, RequestInfo req, PersonalKind kind, PersonalMeta meta, PersonalSecret secret)
+    public async Task<string> CreateAsync(AppUser u, RequestInfo req, PersonalKind kind, PersonalMeta meta, PersonalSecret secret, int? rotateDays = null)
     {
         meta = CleanMeta(meta);
         secret = CleanSecret(kind, secret);
+        var rotate = kind == PersonalKind.Credential ? VaultService.CheckRotation(rotateDays) : null;
         await using var c = await db.OpenAsync();
         await using var tx = await c.BeginTransactionAsync();
-        var id = await items.CreateAsync(c, tx, u.Id, kind, meta, secret);
-        await audit.WriteAsync(c, tx, u.Id, req, "personal.create", Target, id, new { kind = kind.ToString() });
+        var id = await items.CreateAsync(c, tx, u.Id, kind, meta, secret, rotate);
+        await audit.WriteAsync(c, tx, u.Id, req, "personal.create", Target, id, new { kind = kind.ToString(), rotateDays = rotate });
         await tx.CommitAsync();
         return id;
     }
 
+    /// <summary>Keeps the item's current rotation interval (the rotation is not part of this form).</summary>
+    public Task UpdateAsync(AppUser u, RequestInfo req, string id, int expectedVersion, PersonalMeta meta, SecretPatch? patch) =>
+        UpdateCoreAsync(u, req, id, expectedVersion, meta, patch, keepRotation: true, rotateDays: null);
+
+    /// <summary>Like the six-argument overload, and also sets the rotation interval (null = never; notes never rotate).</summary>
+    public Task UpdateAsync(AppUser u, RequestInfo req, string id, int expectedVersion, PersonalMeta meta, SecretPatch? patch, int? rotateDays) =>
+        UpdateCoreAsync(u, req, id, expectedVersion, meta, patch, keepRotation: false, rotateDays);
+
     /// <summary>
     /// <paramref name="patch"/> null keeps the stored secret. Otherwise, without ReplaceAll only the
     /// non-empty fields replace stored ones; with ReplaceAll the form's values replace everything.
+    /// The audit event names the changed fields (never their content).
     /// </summary>
-    public async Task UpdateAsync(AppUser u, RequestInfo req, string id, int expectedVersion, PersonalMeta meta, SecretPatch? patch)
+    private async Task UpdateCoreAsync(AppUser u, RequestInfo req, string id, int expectedVersion, PersonalMeta meta, SecretPatch? patch,
+        bool keepRotation, int? rotateDays)
     {
         var item = await GetAsync(u, id);
         if (item.DeletedAt is not null) throw new InvalidInputException("Restore the item before editing it");
         meta = CleanMeta(meta);
+        var rotate = keepRotation ? item.RotateDays
+            : item.Kind == PersonalKind.Credential ? VaultService.CheckRotation(rotateDays) : null;
 
         PersonalSecret? secret = null;
+        var changed = new List<string>();
+        if (meta.Title != item.Meta.Title) changed.Add("title");
+        if (meta.Username != item.Meta.Username) changed.Add("username");
+        if (meta.Url != item.Meta.Url) changed.Add("url");
+        if (meta.Tags != item.Meta.Tags) changed.Add("tags");
+        if (rotate != item.RotateDays) changed.Add("rotation");
         if (patch is not null && (patch.ReplaceAll || patch.HasAny))
         {
             // Decrypted server-side only to merge; nothing is returned to the caller.
@@ -73,14 +92,23 @@ public sealed class PersonalService(Db db, PersonalItems items, Users users, Aud
                 ? new PersonalSecret(Blank(patch.Password), Blank(patch.SecretText), Blank(patch.Notes))
                 : new PersonalSecret(Blank(patch.Password) ?? cur.Password, Blank(patch.SecretText) ?? cur.SecretText, Blank(patch.Notes) ?? cur.Notes);
             next = CleanSecret(item.Kind, next);
-            if (next != CleanSecret(item.Kind, cur)) secret = next;
+            var curClean = CleanSecret(item.Kind, cur);
+            if (next != curClean)
+            {
+                secret = next;
+                if (next.Password != curClean.Password) changed.Add("password");
+                if (next.SecretText != curClean.SecretText) changed.Add("secret");
+                if (next.Notes != curClean.Notes) changed.Add("notes");
+            }
         }
-        if (meta == item.Meta && secret is null) return;
+        if (meta == item.Meta && secret is null && rotate == item.RotateDays) return;
 
+        // Only a password or secret text change restarts the rotation clock; notes and titles don't.
+        var secretChanged = changed.Contains("password") || changed.Contains("secret");
         await using var c = await db.OpenAsync();
         await using var tx = await c.BeginTransactionAsync();
-        var v = await items.UpdateAsync(c, tx, u.Id, id, expectedVersion, meta, secret);
-        await audit.WriteAsync(c, tx, u.Id, req, "personal.update", Target, id, new { kind = item.Kind.ToString(), version = v });
+        var v = await items.UpdateAsync(c, tx, u.Id, id, expectedVersion, meta, secret, rotate, secretChanged);
+        await audit.WriteAsync(c, tx, u.Id, req, "personal.update", Target, id, new { kind = item.Kind.ToString(), version = v, changed });
         await tx.CommitAsync();
     }
 

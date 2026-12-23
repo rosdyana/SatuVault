@@ -4,12 +4,14 @@ using SatuVault.Services;
 
 namespace SatuVault.Pages.Personal;
 
-public sealed class DetailsModel(PersonalService personal) : AppPageModel
+public sealed class DetailsModel(PersonalService personal, TimeProvider clock) : AppPageModel
 {
     public PersonalItem Item { get; private set; } = null!;
+    public DateTime Now { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(string id) => await Act(async () =>
     {
+        Now = clock.GetUtcNow().UtcDateTime;
         Item = await personal.GetAsync(Me, id);
         return Page();
     }, () => Redirect("~/Personal"));

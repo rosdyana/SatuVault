@@ -46,6 +46,7 @@ services.AddSingleton<Items>();
 services.AddSingleton<Servers>();
 services.AddSingleton<Databases>();
 services.AddSingleton<PersonalItems>();
+services.AddSingleton<Shares>();
 services.AddSingleton<AuditLog>();
 services.AddSingleton<SetupToken>();
 services.AddSingleton<SessionTickets>();
@@ -57,6 +58,7 @@ services.AddHttpClient<IRdpGateway, RdpGateway>().ConfigureHttpClient(c => c.Tim
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5), UseProxy = false }); // gateway is on loopback; never via HTTPS_PROXY
 services.AddSingleton<VaultService>();
 services.AddSingleton<PersonalService>();
+services.AddSingleton<ShareService>();
 services.AddSingleton<SshBridge>();
 services.AddSingleton<RdpRelay>();
 
@@ -153,6 +155,8 @@ services.AddRazorPages(o =>
     o.Conventions.AllowAnonymousToPage("/Account/Disabled");
     o.Conventions.AllowAnonymousToPage("/Account/SignedOut");
     o.Conventions.AllowAnonymousToPage("/Account/DevSignIn");
+    // The recipient page of a one-time share: anyone with the link, no sign-in. It never touches the share on GET.
+    o.Conventions.AllowAnonymousToPage("/Shares/Open");
 });
 services.AddAntiforgery(o => o.HeaderName = "X-CSRF-TOKEN");
 
@@ -295,6 +299,36 @@ app.MapPost("/api/servers/{id}/sessions", async (string id, SessionRequest body,
     };
 }).DisableAntiforgery(); // validated explicitly above (header token)
 
+// One-time shares. Create: signed in, CSRF header checked. The body is ciphertext only; the key never reaches the server.
+app.MapPost("/api/shares", async (ShareCreateRequest body, HttpContext ctx, ShareService shares, IAntiforgery af) =>
+{
+    await af.ValidateRequestAsync(ctx);
+    try
+    {
+        var id = await shares.CreateAsync(ctx.RequireAppUser(), ctx.RequestInfo(), body.Payload, body.ExpiresIn, body.Label);
+        return Results.Ok(new { id });
+    }
+    catch (AppException e)
+    {
+        return Results.Json(new { error = e.Message }, statusCode: e.Status);
+    }
+}).DisableAntiforgery(); // validated explicitly above (header token)
+
+// Open: anonymous (the link is the credential). Missing, opened, revoked and expired all give the same 404.
+app.MapPost("/api/s/{id}/open", async (string id, HttpContext ctx, ShareService shares, IAntiforgery af) =>
+{
+    await af.ValidateRequestAsync(ctx);
+    try
+    {
+        var payload = await shares.OpenAsync(ctx.RequestInfo(), id);
+        return Results.Ok(new { payload });
+    }
+    catch (AppException e)
+    {
+        return Results.Json(new { error = e.Message }, statusCode: e.Status);
+    }
+}).AllowAnonymous().DisableAntiforgery(); // validated explicitly above (header token)
+
 // Browser terminal. Authenticated by the fallback policy; the ticket binds the socket to one session.
 app.Map("/ws/ssh", (HttpContext ctx, SshBridge bridge) => bridge.RunAsync(ctx));
 
@@ -316,6 +350,9 @@ app.Run();
 return 0;
 
 public sealed record RevealRequest(string? Code, string? Action, string? Field, int? Version);
+
+/// <summary>A share from the browser: Payload is base64(iv || ciphertext); ExpiresIn is 1h, 24h or 7d.</summary>
+public sealed record ShareCreateRequest(string? Payload, string? ExpiresIn, string? Label);
 
 /// <summary>Mode is "saved" (default: ItemId + Code) or "manual" (Username + Password; no ItemId or Code).</summary>
 public sealed record SessionRequest(string? ItemId, string? Protocol, string? Code, string? Mode, string? Username, string? Password);

@@ -29,7 +29,9 @@ public sealed record PersonalItem(
     int Version,
     DateTime CreatedAt,
     DateTime UpdatedAt,
-    DateTime? DeletedAt);
+    DateTime? DeletedAt,
+    int? RotateDays = null,
+    DateTime SecretChangedAt = default);
 
 public sealed record PersonalItemVersion(int Version, PersonalMeta Meta, DateTime ChangedAt);
 
@@ -52,6 +54,8 @@ public sealed class PersonalItems(Db db, FieldCipher cipher, TimeProvider clock)
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
         public DateTime? DeletedAt { get; set; }
+        public int? RotateDays { get; set; }
+        public DateTime SecretChangedAt { get; set; }
     }
 
     private sealed class VersionRow
@@ -63,12 +67,13 @@ public sealed class PersonalItems(Db db, FieldCipher cipher, TimeProvider clock)
 
     private const string Columns = """
         id AS Id, owner_id AS OwnerId, kind AS Kind, meta_enc AS MetaEnc, version AS Version,
-        created_at AS CreatedAt, updated_at AS UpdatedAt, deleted_at AS DeletedAt
+        created_at AS CreatedAt, updated_at AS UpdatedAt, deleted_at AS DeletedAt,
+        rotate_days AS RotateDays, secret_changed_at AS SecretChangedAt
         """;
 
     private PersonalItem Map(Row r) => new(r.Id, r.OwnerId, r.Kind == "note" ? PersonalKind.Note : PersonalKind.Credential,
         cipher.DecryptJson<PersonalMeta>(r.MetaEnc, MetaAad(r.Id, r.OwnerId, r.Version)), r.Version,
-        r.CreatedAt, r.UpdatedAt, r.DeletedAt);
+        r.CreatedAt, r.UpdatedAt, r.DeletedAt, r.RotateDays, r.SecretChangedAt);
 
     private static string KindText(PersonalKind k) => k == PersonalKind.Note ? "note" : "credential";
 
@@ -108,16 +113,16 @@ public sealed class PersonalItems(Db db, FieldCipher cipher, TimeProvider clock)
         return old is null ? null : cipher.DecryptJson<PersonalSecret>(old, SecretAad(id, ownerId, version.Value));
     }
 
-    public async Task<string> CreateAsync(MySqlConnection c, MySqlTransaction tx, string ownerId, PersonalKind kind, PersonalMeta meta, PersonalSecret secret)
+    public async Task<string> CreateAsync(MySqlConnection c, MySqlTransaction tx, string ownerId, PersonalKind kind, PersonalMeta meta, PersonalSecret secret, int? rotateDays = null)
     {
         var id = Guid.NewGuid().ToString();
         var now = clock.GetUtcNow().UtcDateTime;
         await c.ExecuteAsync("""
-            INSERT INTO personal_items (id, owner_id, kind, meta_enc, secret_enc, version, created_at, updated_at)
-            VALUES (@id, @ownerId, @kind, @meta, @secret, 1, @now, @now)
+            INSERT INTO personal_items (id, owner_id, kind, meta_enc, secret_enc, version, rotate_days, secret_changed_at, created_at, updated_at)
+            VALUES (@id, @ownerId, @kind, @meta, @secret, 1, @rotateDays, @now, @now, @now)
             """, new
         {
-            id, ownerId, kind = KindText(kind),
+            id, ownerId, kind = KindText(kind), rotateDays,
             meta = cipher.EncryptJson(meta, MetaAad(id, ownerId, 1)),
             secret = cipher.EncryptJson(secret, SecretAad(id, ownerId, 1)),
             now,
@@ -129,7 +134,8 @@ public sealed class PersonalItems(Db db, FieldCipher cipher, TimeProvider clock)
     /// Saves a new version. <paramref name="secret"/> null keeps the current secret.
     /// The previous version is kept in personal_item_versions.
     /// </summary>
-    public async Task<int> UpdateAsync(MySqlConnection c, MySqlTransaction tx, string ownerId, string id, int expectedVersion, PersonalMeta meta, PersonalSecret? secret)
+    public async Task<int> UpdateAsync(MySqlConnection c, MySqlTransaction tx, string ownerId, string id, int expectedVersion, PersonalMeta meta, PersonalSecret? secret,
+        int? rotateDays, bool secretChanged)
     {
         var cur = await c.QuerySingleOrDefaultAsync<CurrentRow?>("""
             SELECT meta_enc AS MetaEnc, secret_enc AS SecretEnc, version AS Version, updated_at AS UpdatedAt
@@ -144,17 +150,30 @@ public sealed class PersonalItems(Db db, FieldCipher cipher, TimeProvider clock)
 
         var next = v + 1;
         secret ??= cipher.DecryptJson<PersonalSecret>(cur.SecretEnc, SecretAad(id, ownerId, v));
+        var now = clock.GetUtcNow().UtcDateTime;
         var n = await c.ExecuteAsync("""
-            UPDATE personal_items SET meta_enc = @meta, secret_enc = @secret, version = @next, updated_at = @now
+            UPDATE personal_items SET meta_enc = @meta, secret_enc = @secret, version = @next, rotate_days = @rotateDays,
+                   secret_changed_at = CASE WHEN @secretChanged THEN @now ELSE secret_changed_at END, updated_at = @now
             WHERE id = @id AND owner_id = @ownerId AND version = @expectedVersion AND deleted_at IS NULL
             """, new
         {
-            id, ownerId, expectedVersion, next, now = clock.GetUtcNow().UtcDateTime,
+            id, ownerId, expectedVersion, next, now, rotateDays, secretChanged,
             meta = cipher.EncryptJson(meta, MetaAad(id, ownerId, next)),
             secret = cipher.EncryptJson(secret, SecretAad(id, ownerId, next)),
         }, tx);
         if (n != 1) throw new ConcurrencyException();
         return next;
+    }
+
+    /// <summary>The owner's live credentials whose password is due within the cut-off (overdue included). SQL only.</summary>
+    public async Task<int> CountRotationDueAsync(string ownerId, DateTime soonCutoff)
+    {
+        await using var c = await db.OpenAsync();
+        return await c.ExecuteScalarAsync<int>("""
+            SELECT COUNT(*) FROM personal_items
+            WHERE owner_id = @ownerId AND deleted_at IS NULL AND kind = 'credential' AND rotate_days IS NOT NULL
+              AND secret_changed_at + INTERVAL rotate_days DAY <= @soonCutoff
+            """, new { ownerId, soonCutoff });
     }
 
     public async Task<bool> SetDeletedAsync(MySqlConnection c, MySqlTransaction tx, string ownerId, string id, bool deleted) =>

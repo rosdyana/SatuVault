@@ -102,31 +102,53 @@ public sealed class VaultService(Db db, Items items, Servers servers, Databases 
         return new ItemMeta(m.Title.Trim(), N(m.Username), N(m.Url), N(m.Tags));
     }
 
-    public async Task<string> CreateItemAsync(AppUser u, RequestInfo req, string teamId, ItemKind kind, string? serverId, string? databaseId, ItemMeta meta, ItemSecret secret)
+    /// <summary>
+    /// Password rotation interval: null (never) or 1..3650 days. Only credentials rotate; secret text never does.
+    /// </summary>
+    public static int? CheckRotation(int? days)
+    {
+        if (days is null) return null;
+        if (days < 1 || days > 3650) throw new InvalidInputException("Change interval must be between 1 and 3650 days");
+        return days;
+    }
+
+    public async Task<string> CreateItemAsync(AppUser u, RequestInfo req, string teamId, ItemKind kind, string? serverId, string? databaseId, ItemMeta meta, ItemSecret secret, int? rotateDays = null)
     {
         if (!u.CanEdit(teamId)) throw new ForbiddenException();
         meta = Clean(meta);
+        var rotate = kind == ItemKind.Credential ? CheckRotation(rotateDays) : null;
         await CheckServerLinkAsync(teamId, serverId);
         await CheckDatabaseLinkAsync(teamId, databaseId);
         await using var c = await db.OpenAsync();
         await using var tx = await c.BeginTransactionAsync();
-        var id = await items.CreateAsync(c, tx, teamId, kind, serverId, databaseId, meta, secret, u.Id);
-        await audit.WriteAsync(c, tx, u.Id, req, "item.create", "item", id, new { label = meta.Title, teamId, kind = kind.ToString(), serverId, databaseId });
+        var id = await items.CreateAsync(c, tx, teamId, kind, serverId, databaseId, meta, secret, u.Id, rotate);
+        await audit.WriteAsync(c, tx, u.Id, req, "item.create", "item", id, new { label = meta.Title, teamId, kind = kind.ToString(), serverId, databaseId, rotateDays = rotate });
         await tx.CommitAsync();
         return id;
     }
+
+    /// <summary>Keeps the item's current rotation interval (the rotation is not part of this form).</summary>
+    public Task UpdateItemAsync(AppUser u, RequestInfo req, string id, int expectedVersion, string? serverId, string? databaseId, ItemMeta meta, SecretPatch? patch) =>
+        UpdateItemCoreAsync(u, req, id, expectedVersion, serverId, databaseId, meta, patch, keepRotation: true, rotateDays: null);
 
     /// <summary>
     /// <paramref name="patch"/> null keeps the stored secret. Otherwise, without
     /// ReplaceAll only the non-empty fields replace stored ones (so typing a new password
     /// doesn't need the old notes); with ReplaceAll (the editor loaded the secrets with a
     /// code) the form's values replace everything, including clearing fields.
+    /// <paramref name="rotateDays"/> null means "never rotate".
     /// </summary>
-    public async Task UpdateItemAsync(AppUser u, RequestInfo req, string id, int expectedVersion, string? serverId, string? databaseId, ItemMeta meta, SecretPatch? patch)
+    public Task UpdateItemAsync(AppUser u, RequestInfo req, string id, int expectedVersion, string? serverId, string? databaseId, ItemMeta meta, SecretPatch? patch, int? rotateDays) =>
+        UpdateItemCoreAsync(u, req, id, expectedVersion, serverId, databaseId, meta, patch, keepRotation: false, rotateDays);
+
+    private async Task UpdateItemCoreAsync(AppUser u, RequestInfo req, string id, int expectedVersion, string? serverId, string? databaseId, ItemMeta meta, SecretPatch? patch,
+        bool keepRotation, int? rotateDays)
     {
         var item = await GetItemAsync(u, id);
         if (item.DeletedAt is not null) throw new InvalidInputException("Restore the item before editing it");
         meta = Clean(meta);
+        var rotate = keepRotation ? item.RotateDays
+            : item.Kind == ItemKind.Credential ? CheckRotation(rotateDays) : null;
         await CheckServerLinkAsync(item.TeamId, serverId);
         await CheckDatabaseLinkAsync(item.TeamId, databaseId);
         var changed = new List<string>();
@@ -136,6 +158,7 @@ public sealed class VaultService(Db db, Items items, Servers servers, Databases 
         if (meta.Tags != item.Meta.Tags) changed.Add("tags");
         if (serverId != item.ServerId) changed.Add("server");
         if (databaseId != item.DatabaseId) changed.Add("database");
+        if (rotate != item.RotateDays) changed.Add("rotation");
 
         ItemSecret? secret = null;
         if (patch is not null && (patch.ReplaceAll || patch.HasAny))
@@ -152,9 +175,11 @@ public sealed class VaultService(Db db, Items items, Servers servers, Databases 
         }
         if (changed.Count == 0) return;
 
+        // Only a password or secret text change restarts the rotation clock; notes and titles don't.
+        var secretChanged = changed.Contains("password") || changed.Contains("secret");
         await using var c = await db.OpenAsync();
         await using var tx = await c.BeginTransactionAsync();
-        var v = await items.UpdateAsync(c, tx, id, expectedVersion, serverId, databaseId, meta, secret, u.Id);
+        var v = await items.UpdateAsync(c, tx, id, expectedVersion, serverId, databaseId, meta, secret, u.Id, rotate, secretChanged);
         await audit.WriteAsync(c, tx, u.Id, req, "item.update", "item", id,
             new { label = meta.Title, previousLabel = item.Meta.Title == meta.Title ? null : item.Meta.Title, teamId = item.TeamId, version = v, changed });
         await tx.CommitAsync();

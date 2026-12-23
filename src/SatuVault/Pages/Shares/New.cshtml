@@ -1,0 +1,52 @@
+@page
+@model SatuVault.Pages.Shares.NewModel
+@{
+    ViewData["Title"] = "New one-time link";
+}
+<div class="page-head">
+    <div>
+        <a class="crumb" href="~/Shares">@Html.Icon("lock-key")One-time shares</a>
+        <h1>New one-time link</h1>
+        <p class="sub">The text is encrypted in your browser before it is sent. SatuVault keeps only the encrypted form.</p>
+    </div>
+</div>
+
+<form id="share-form" class="stack panel" autocomplete="off">
+    <p class="note err" id="share-error" role="alert" hidden></p>
+    <label><span>Secret text <span class="req" aria-hidden="true">*</span> <span class="muted">(up to 4000 characters)</span></span>
+        <textarea id="share-text" maxlength="4000" required spellcheck="false"></textarea>
+    </label>
+    <div class="grid2">
+        <label>Link expires
+            <select id="share-expiry">
+                <option value="1h">In 1 hour</option>
+                <option value="24h" selected>In 24 hours</option>
+                <option value="7d">In 7 days</option>
+            </select>
+        </label>
+        <label>Label <span class="muted">(optional, only you see it)</span>
+            <input id="share-label" maxlength="200" placeholder="e.g. Guest Wi-Fi for the contractor">
+        </label>
+    </div>
+    <div class="form-actions">
+        <button id="share-create">Create link</button>
+        <a class="button secondary" href="~/Shares">Cancel</a>
+    </div>
+</form>
+
+<section id="share-result" class="panel" hidden>
+    <h2>Link ready</h2>
+    <p class="note info">@Html.Icon("warning-circle")<span>Anyone with this link can open it once. Send it only to the person you mean.</span></p>
+    <label>Link
+        <span class="field-row">
+            <input id="share-link" class="mono" readonly spellcheck="false">
+            <button type="button" class="secondary" id="share-copy" data-copy-text="">@Html.Icon("copy")Copy</button>
+        </span>
+    </label>
+    <p class="hint">The part after # is the key. Browsers do not send it to SatuVault, so send the whole link.</p>
+    <p class="hint"><a href="~/Shares">See all your links</a></p>
+</section>
+
+@section Scripts {
+    <script src="~/js/share-create.js" asp-append-version="true"></script>
+}

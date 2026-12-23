@@ -35,6 +35,9 @@ No more spreadsheets and notepad files.
 | 🖥️ **Servers, not just passwords** | Hostname, IP, OS, specs, asset ID and environment, with linked credentials and a password-free `.rdp` download. |
 | 🗄️ **Database inventory** | Database instances (engine, host, port, instance, environment) linked to their server, with credentials linked to the database. No connection strings or passwords stored on the instance record. |
 | 🔒 **Personal Space** | Each user keeps private credentials and secret notes that only they can see. Admins cannot see them either. Reveals need an authenticator code, and the audit log never records their content. |
+| 🔑 **Password generator** | A generator for passwords and passphrases at `/Tools/Generator`. It runs in the browser with `crypto.getRandomValues` and unbiased sampling. Nothing is sent to SatuVault or logged. |
+| ⏰ **Password change reminders** | Set a change period per credential (30 days to a year, for example 3 or 6 months). Due and overdue passwords show as a badge, a dashboard panel and a `?rotation=due` filter. In-app only; no email. |
+| 🔗 **One-time secure shares** | Send a secret to anyone with the link, even outside the company. It is encrypted in the browser with AES-256-GCM, the key stays in the link's `#fragment`, and it opens once. Revoke it or let it expire. |
 | 👥 **Teams with real boundaries** | Managers and members per team. Items keep a version history, and deleted items can be restored. |
 | 🪪 **Microsoft Entra ID sign-in** | Company accounts in, an authenticator app (TOTP) enrolled on first sign-in. The first installer becomes admin with a one-time setup token. |
 

@@ -1,0 +1,35 @@
+@page
+@model SatuVault.Pages.Tools.IndexModel
+@{
+    ViewData["Title"] = "Tools";
+}
+<div class="page-head">
+    <div>
+        <h1>Tools</h1>
+        <p class="sub">Helpers for passwords and for sending a secret to someone outside your team.</p>
+    </div>
+</div>
+
+<div class="cards">
+    <a class="card" href="~/Tools/Generator">
+        <span class="glyph">@Html.Icon("key", "lg")</span>
+        <span>
+            <span class="card-title">Password generator</span>
+            <span class="card-text">Random passwords and passphrases, made in your browser. Nothing is sent to SatuVault.</span>
+        </span>
+    </a>
+    <a class="card" href="~/Shares">
+        <span class="glyph">@Html.Icon("lock-key", "lg")</span>
+        <span>
+            <span class="card-title">One-time shares</span>
+            <span class="card-text">Links to your secrets that open once, for people outside SatuVault. See your links and revoke them.</span>
+        </span>
+    </a>
+    <a class="card" href="~/Shares/New">
+        <span class="glyph">@Html.Icon("plus", "lg")</span>
+        <span>
+            <span class="card-title">New one-time link</span>
+            <span class="card-text">Encrypted in your browser. The key stays in the link, so SatuVault cannot read the secret.</span>
+        </span>
+    </a>
+</div>

@@ -60,6 +60,8 @@ Browser ──HTTPS── IIS (TLS, /this_platform app, ASP.NET Core Module, in-
   memory (fine for thousands of items).
 - **Items** are two ciphertexts: `meta` (title, username, URL, tags) for lists and
   `secret` (password / secret text / notes), decrypted only by the reveal endpoint.
+- **One-time shares** (section 10): the key never reaches the server. The server stores the browser's
+  ciphertext wrapped again with the field cipher (AAD `shares.payload:<id>`).
 - Recommended on the MySQL side as well: InnoDB tablespace encryption and `require_secure_transport`.
 
 ## 4. Audit trail
@@ -91,6 +93,7 @@ Browser ──HTTPS── IIS (TLS, /this_platform app, ASP.NET Core Module, in-
   30 min idle. Data Protection keys persisted to `keys/` and DPAPI-protected.
 - Antiforgery on every POST, CSP `default-src 'self'` (no inline script), `frame-ancestors 'none'`,
   `Referrer-Policy: same-origin`, `Cache-Control: no-store` on pages with secrets.
+  The share pages (`/s/...`, `/api/s/...`) send `Referrer-Policy: no-referrer`, so the link is not passed on.
 - Revealed values are returned to `fetch()` only (never rendered into HTML), auto-hidden
   after 30 s; copied values are cleared from the clipboard after 30 s where the browser allows.
 - Disabled users (in-app) are signed out on their next request.
@@ -104,9 +107,10 @@ teams(id, name_enc, created_at, created_by)
 team_members(team_id, user_id, role, added_at, added_by)
 servers(id, team_id, data_enc, created_*, updated_*, deleted_at)
 db_instances(id, team_id, server_id NULL, data_enc, version, created_*, updated_*, deleted_at)   -- database inventory (002); "databases" is reserved in MySQL
-items(id, team_id, kind, server_id NULL, database_id NULL, meta_enc, secret_enc, version, created_*, updated_*, deleted_at)
+items(id, team_id, kind, server_id NULL, database_id NULL, meta_enc, secret_enc, version, rotate_days NULL, secret_changed_at, created_*, updated_*, deleted_at)
 item_versions(item_id, version, meta_enc, secret_enc, changed_at, changed_by)
-personal_items(id, owner_id, kind ENUM('credential','note'), meta_enc, secret_enc, version, created_*, updated_*, deleted_at)   -- Personal Space (003)
+personal_items(id, owner_id, kind ENUM('credential','note'), meta_enc, secret_enc, version, rotate_days NULL, secret_changed_at, created_*, updated_*, deleted_at)   -- Personal Space (003, 004)
+shares(id, created_by, label_enc NULL, payload_enc NULL, created_at, expires_at, opened_at NULL, revoked_at NULL)   -- one-time shares (004)
 personal_item_versions(item_id, version, meta_enc, secret_enc, changed_at, changed_by)
 audit_events(seq, ts, actor_id, action, target_type, target_id, details_enc, mac)
 audit_head(id = 1, seq, mac)
@@ -130,3 +134,39 @@ settings(name, value)            -- setup token hash, schema version
 Remote-desktop gateway (dropped), browser extension/autofill, mobile app, Entra group
 sync (teams are managed in the app), SIEM forwarding (CSV export now; the app log can be
 shipped later).
+
+## 10. Password rotation and one-time shares
+
+**Rotation reminders (in-app only).** A credential (team or personal) can set `rotate_days` (30, 60, 90,
+180, 365 or any value from 1 to 3650; NULL means never). `secret_changed_at` is set when the password or
+secret text changes, not on title, username or notes edits. Due date = `secret_changed_at + rotate_days`.
+States (`Data/Rotation.cs`): `None` without an interval, `Ok`, `DueSoon` from 14 days before the due date
+(inclusive), `Overdue` after it. The navigation badge, the dashboard panel and the `?rotation=due` filter use
+the same rule. The badge count is one indexed SQL count that doesn't decrypt anything. Both columns are
+plaintext because they are timestamps and counters, like the rest of the schema. Migration 004 adds the
+columns, backfills `secret_changed_at` from `updated_at`, then makes it NOT NULL. Secret text items never rotate.
+
+**One-time shares.** Anyone with the link can open it once; recipients don't need an account.
+
+- The browser (`share-create.js`) generates an AES-256 key and a 12-byte IV with WebCrypto, and encrypts
+  the text (at most 4000 characters). It posts only `base64(iv || ciphertext)` to `POST /api/shares`, with
+  the expiry (1 hour, 24 hours or 7 days), an optional label and the antiforgery header.
+- The link is `{origin}{base}s/{id}#{base64url(key)}`. The fragment is never sent to the server, so neither the
+  server nor the database can read the text. The creator's label is encrypted with the field cipher and is
+  never shown to the recipient.
+- The server checks the size (decoded at most 16 KB), wraps the payload with the field cipher (AAD
+  `shares.payload:{id}`) and stores it in `shares.payload_enc`. A user may have at most 50 links waiting.
+  The per-user count is taken under a row lock on the user, so concurrent creates can't exceed it.
+- `GET /s/{id}` renders a page and never reads the share, so link scanners that fetch URLs can't use it up.
+  The recipient clicks Reveal. Then `share-open.js` first checks that the fragment is a 32-byte base64url key.
+  A link without a valid key is refused before anything is sent, so the share is not used up.
+- `POST /api/s/{id}/open` is anonymous and antiforgery-checked. Inside one transaction it locks the row
+  (`SELECT ... FOR UPDATE`), checks it is not opened, not revoked and not expired, decrypts it, sets
+  `opened_at`, clears `payload_enc` and writes a `share.open` audit event with no actor. Missing, opened,
+  revoked and expired shares all return the same 404: "This link has expired or was already opened."
+- Revoke is for the creator only (anyone else gets 404) and clears the payload. An expired share's payload
+  is cleared by a lazy purge when shares are created or listed. The owner's list shows the status only.
+- Responses for `/s/` and `/api/s/` send `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+  The signed-in-but-unenrolled path is exempt, so a recipient who happens to be signed in isn't redirected.
+- Residual risk: anyone who has the link can open it, and the browser decrypts it, so a copy of the link is
+  a copy of the secret. The server never sees the key, but it does hold the ciphertext until the first open.

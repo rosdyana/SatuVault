@@ -1,0 +1,76 @@
+@page
+@model SatuVault.Pages.Tools.GeneratorModel
+@{
+    ViewData["Title"] = "Password generator";
+}
+<div class="page-head">
+    <div>
+        <a class="crumb" href="~/Tools">@Html.Icon("shield-check")Tools</a>
+        <h1>Password generator</h1>
+        <p class="sub">Made in your browser. Nothing is sent to SatuVault and nothing is stored.</p>
+    </div>
+</div>
+
+<form id="gen-form" class="stack panel" autocomplete="off">
+    <fieldset class="mode-switch">
+        <legend>Type</legend>
+        <label class="inline-option"><input type="radio" name="gen-mode" value="password" checked> Password</label>
+        <label class="inline-option"><input type="radio" name="gen-mode" value="passphrase" id="gen-mode-passphrase"> Passphrase</label>
+    </fieldset>
+
+    <p class="note info" id="gen-wordlist-missing" hidden>@Html.Icon("info")<span>Passphrase mode is unavailable: the word list is not installed on this server. Passwords still work.</span></p>
+
+    <div id="gen-password-options" class="stack">
+        <label>Length <span class="muted">(8 to 128 characters)</span>
+            <span class="field-row">
+                <input type="range" id="gen-length" min="8" max="128" value="20" aria-label="Length">
+                <input type="number" id="gen-length-number" min="8" max="128" value="20" aria-label="Length in characters">
+            </span>
+        </label>
+        <fieldset>
+            <legend>Characters</legend>
+            <label class="inline-option"><input type="checkbox" id="gen-upper" checked> Uppercase letters (A–Z)</label>
+            <label class="inline-option"><input type="checkbox" id="gen-lower" checked> Lowercase letters (a–z)</label>
+            <label class="inline-option"><input type="checkbox" id="gen-digits" checked> Digits (0–9)</label>
+            <label class="inline-option"><input type="checkbox" id="gen-symbols" checked> Symbols (!@@#$%^&amp;*…)</label>
+            <label class="inline-option"><input type="checkbox" id="gen-avoid" checked> Avoid look-alike characters (I l 1 O 0)</label>
+        </fieldset>
+        <p class="hint">Every character set you pick is used at least once.</p>
+    </div>
+
+    <div id="gen-passphrase-options" class="stack" hidden>
+        <label>Words <span class="muted">(4 to 10)</span>
+            <input type="number" id="gen-words" min="4" max="10" value="5" aria-label="Number of words">
+        </label>
+        <label>Separator
+            <select id="gen-separator" aria-label="Separator">
+                <option value="-" selected>Hyphen (-)</option>
+                <option value=" ">Space</option>
+                <option value=".">Dot (.)</option>
+                <option value="_">Underscore (_)</option>
+                <option value="">None</option>
+            </select>
+        </label>
+        <fieldset>
+            <legend>Options</legend>
+            <label class="inline-option"><input type="checkbox" id="gen-capitalize" checked> Capitalize each word</label>
+            <label class="inline-option"><input type="checkbox" id="gen-add-digit" checked> Add a digit at the end</label>
+        </fieldset>
+    </div>
+
+    <label>Result
+        <span class="field-row">
+            <input id="gen-output" class="mono" readonly aria-describedby="gen-strength" spellcheck="false">
+            <button type="button" class="secondary" id="gen-copy" data-copy-text="" disabled>@Html.Icon("copy")Copy</button>
+            <button type="button" class="secondary" id="gen-regenerate">@Html.Icon("arrow-counter-clockwise")Regenerate</button>
+        </span>
+    </label>
+    <div class="strength">
+        <progress id="gen-meter" max="128" value="0" aria-hidden="true"></progress>
+        <p class="hint" id="gen-strength" aria-live="polite"></p>
+    </div>
+</form>
+
+@section Scripts {
+    <script src="~/js/generator.js" asp-append-version="true"></script>
+}

@@ -30,6 +30,19 @@
     </div>
 </div>
 
+@if (i.DeletedAt is null && !isNote && Rotation.DueAt(i.SecretChangedAt, i.RotateDays) is { } dueAt)
+{
+    var rotation = Rotation.State(i.SecretChangedAt, i.RotateDays, Model.Now);
+    if (rotation == RotationState.Overdue)
+    {
+        <p class="note err">@Html.Icon("warning-circle")<span>Overdue by @Rotation.DaysOverdue(dueAt, Model.Now) days. Change the password and save.</span></p>
+    }
+    else if (rotation == RotationState.DueSoon)
+    {
+        <p class="note info">@Html.Icon("clock-counter-clockwise")<span>Due for change in @Rotation.DaysUntilDue(dueAt, Model.Now) days.</span></p>
+    }
+}
+
 <div class="panel">
     <dl class="fields">
         @if (!isNote && i.Meta.Username is { } username)
@@ -55,6 +68,20 @@
         {
             <dt>Tags</dt>
             <dd>@foreach (var tag in tags.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) { <span class="badge">@tag</span> }</dd>
+        }
+        @if (!isNote)
+        {
+            <dt>Password rotation</dt>
+            <dd>
+                @if (Rotation.DueAt(i.SecretChangedAt, i.RotateDays) is { } due)
+                {
+                    <span>Password changed @Fmt.Date(i.SecretChangedAt) · due @Fmt.Date(due) · every @i.RotateDays days</span>
+                }
+                else
+                {
+                    <span class="muted">No rotation schedule. Password last changed @Fmt.Date(i.SecretChangedAt).</span>
+                }
+            </dd>
         }
         <dt>Created</dt>
         <dd>@Html.When(i.CreatedAt)</dd>

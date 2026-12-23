@@ -1,4 +1,7 @@
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@inject SatuVault.Data.Items ItemRepo
+@inject SatuVault.Data.PersonalItems PersonalRepo
+@inject TimeProvider Clock
 @{
     var me = Context.AppUser();
     var csrf = Antiforgery.GetAndStoreTokens(Context).RequestToken;
@@ -6,6 +9,15 @@
     var flashError = TempData["FlashError"] as string;
     string Active(string prefix) => (Context.Request.Path.Value ?? "").StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? "active" : "";
     string? Current(string prefix) => Active(prefix) == "active" ? "page" : null;
+    // Badges count passwords due for change (due soon or overdue). Only for enrolled users; one indexed count each.
+    var dueCredentials = 0;
+    var duePersonal = 0;
+    if (me is { User.TotpEnrolled: true })
+    {
+        var soonCutoff = Clock.GetUtcNow().UtcDateTime.AddDays(SatuVault.Data.Rotation.DueSoonDays);
+        dueCredentials = await ItemRepo.CountRotationDueAsync(me.VisibleTeamIds, soonCutoff);
+        duePersonal = await PersonalRepo.CountRotationDueAsync(me.Id, soonCutoff);
+    }
 }
 <!doctype html>
 <html lang="en">
@@ -30,11 +42,12 @@
         @if (me is { User.TotpEnrolled: true })
         {
             <nav aria-label="Main">
-                <a class="@Active("/Items")" aria-current="@Current("/Items")" href="~/Items">@Html.Icon("key")Credentials</a>
+                <a class="@Active("/Items")" aria-current="@Current("/Items")" href="~/Items">@Html.Icon("key")Credentials@if (dueCredentials > 0) { <span class="badge warn" title="Passwords due for change">@dueCredentials</span> }</a>
                 <a class="@Active("/Servers")" aria-current="@Current("/Servers")" href="~/Servers">@Html.Icon("hard-drives")Servers</a>
                 <a class="@Active("/Databases")" aria-current="@Current("/Databases")" href="~/Databases">@Html.Icon("database")Databases</a>
-                <a class="@Active("/Personal")" aria-current="@Current("/Personal")" href="~/Personal">@Html.Icon("lock-key")Personal</a>
+                <a class="@Active("/Personal")" aria-current="@Current("/Personal")" href="~/Personal">@Html.Icon("lock-key")Personal@if (duePersonal > 0) { <span class="badge warn" title="Passwords due for change">@duePersonal</span> }</a>
                 <a class="@Active("/Teams")" aria-current="@Current("/Teams")" href="~/Teams">@Html.Icon("users-three")Teams</a>
+                <a class="@Active("/Tools")" aria-current="@Current("/Tools")" href="~/Tools">@Html.Icon("shield-check")Tools</a>
                 @if (me.IsAdmin)
                 {
                     <a class="@Active("/Admin/Users")" aria-current="@Current("/Admin/Users")" href="~/Admin/Users">@Html.Icon("user-gear")Users</a>
